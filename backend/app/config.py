@@ -32,6 +32,14 @@ class Settings(BaseSettings):
     token_pepper: str = ""
     eval_token_rate_limit: int = 120
     eval_token_rate_window_seconds: int = 60
+    mcp_server_url: str = "http://127.0.0.1:8000/mcp"
+    openrouter_api_key: str = ""
+    openrouter_model: str = ""
+    openrouter_base_url: str = "https://openrouter.ai/api/v1"
+    groq_api_key: str = ""
+    groq_model: str = ""
+    groq_base_url: str = "https://api.groq.com/openai/v1"
+    llm_mode: str = "live"
     cors_origins: str = "http://localhost:3000,http://127.0.0.1:3000"
 
     @property

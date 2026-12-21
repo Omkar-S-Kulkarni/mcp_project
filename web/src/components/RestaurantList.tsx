@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useState } from "react";
 import type { Restaurant, RestaurantListResponse } from "@/lib/types";
 
@@ -54,13 +55,21 @@ export function RestaurantList() {
 
   return (
     <div className="mx-auto w-full max-w-5xl px-4 py-8">
-      <header className="mb-6">
-        <h1 className="text-2xl font-semibold tracking-tight text-zinc-900 dark:text-zinc-50">
-          Twiggy Genie Restaurants
-        </h1>
-        <p className="mt-1 text-sm text-zinc-600 dark:text-zinc-400">
-          Browse and filter restaurants by name, cuisine, or city.
-        </p>
+      <header className="mb-6 flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-semibold tracking-tight text-zinc-900 dark:text-zinc-50">
+            Twiggy Genie Restaurants
+          </h1>
+          <p className="mt-1 text-sm text-zinc-600 dark:text-zinc-400">
+            Browse and filter restaurants by name, cuisine, or city.
+          </p>
+        </div>
+        <Link
+          href="/chat"
+          className="rounded-md bg-zinc-900 px-4 py-2 text-sm font-medium text-white hover:bg-zinc-700 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-300"
+        >
+          Genie Chat →
+        </Link>
       </header>
 
       <div className="mb-6 flex flex-col gap-3 sm:flex-row">
