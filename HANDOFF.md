@@ -3,9 +3,9 @@
 **Agent: read after GUIDE.md. Update at the end of every prompt. Keep it under 150 lines; summarise old entries.**
 
 ## Now
-- Last completed prompt: P14 (Profile and MCP token — 214 tests green, web build green, live probe verified)
-- Next prompt: P15 (or complete P07 public deploy via `docs/deploy.md`)
-- App state: Profile onboarding/editing (`/api/profile`, immediate safety search update + open confirmation invalidation on diet/allergen change), show-once personal MCP tokens (`/api/tokens`, create/list/revoke + `/api/tokens/client-config` for Cursor/Claude Desktop/Inspector, `/profile` UI); Argon2id signup/login/logout with HttpOnly sessions + CSRF; monotonic order simulator + legal transitions + idempotent cancel; shared injectable IST clock; location/ETA breakdown; unified search + inline dishes; GUIDE §6 safety engine; 8 FastMCP tools; Genie LangGraph agent.
+- Last completed prompt: P15 (Isolation and security audit — 218 tests green, dependency audits clean, live security probe verified)
+- Next prompt: P16 (or complete P07 public deploy via `docs/deploy.md`)
+- App state: Cross-user isolation verified across all REST endpoints + 8 MCP tools; 6 audit findings fixed (`docs/security_audit.md`: 128 KB ASGI body cap, security headers, strict CORS allowlists, MCP/REST input bounds, `Settings.__repr__` & error secret redaction, 500 sanitizer); 0 CVEs (`pip-audit`, `npm audit --omit=dev`); full auth/profile/MCP tokens/safety/search/ETA/hours/lifecycle/agent features operational.
 - Working on: -
 
 ## Run it
@@ -14,13 +14,13 @@
 - Run API + MCP: `uv run uvicorn backend.app.api.main:app --reload --port 8000` (MCP at `http://localhost:8000/mcp`)
 - Run Web UI: `cd web && npm run dev` (`http://localhost:3000`, `/chat`, `/profile`)
 - Lint / format / typecheck: `uv run ruff check .`, `uv run ruff format --check .`, `uv run pyright`, `cd web && npm run lint && npx tsc --noEmit && npm run build`
-- Tests: `uv run pytest -v` (214 passed)
+- Tests: `uv run pytest -v` (218 passed)
 - Dataset report (P01): `uv run python -m backend.app.services.dataset_report`
 
 ## Deployed
 - API / MCP URL: not deployed yet (follow `docs/deploy.md`)
 - Web URL: not deployed yet (follow `docs/deploy.md`)
-- Repo: `https://github.com/Omkar-S-Kulkarni/mcp_project.git` (`main` branch, pushed through `P13` and auto-pushed each prompt)
+- Repo: `https://github.com/Omkar-S-Kulkarni/mcp_project.git` (`main` branch, pushed through `P14` and auto-pushed each prompt)
 
 ## Environment variables (names only, never values)
 DATABASE_URL, PORT, OPENROUTER_API_KEY, OPENROUTER_MODEL, OPENROUTER_BASE_URL, GROQ_API_KEY, GROQ_MODEL, GROQ_BASE_URL, LLM_MODE, APP_ENV, LOG_LEVEL, TIMEZONE, DEFAULT_MINUTES_PER_KM, DELIVERY_FEE_PAISE, HIGH_VALUE_THRESHOLD_PAISE, CONFIRMATION_TTL_SECONDS, ORDER_STAGE_SECONDS, TOKEN_PEPPER, SESSION_TTL_SECONDS, SESSION_COOKIE_SECURE, AUTH_RATE_LIMIT, AUTH_RATE_WINDOW_SECONDS, EVAL_TOKEN_RATE_LIMIT, EVAL_TOKEN_RATE_WINDOW_SECONDS, NEXT_PUBLIC_API_URL, CORS_ORIGINS, CORS_ORIGIN_REGEX, MCP_SERVER_URL
@@ -69,6 +69,7 @@ Location: `data/twiggy_genie_v1/`. 120 restaurants (`R001`–`R120`, 20/city, 8 
 | P12 | Pure `ALLOWED_TRANSITIONS` + `is_legal_transition` + `compute_remaining_eta_minutes`, monotonic `_sync_order_lifecycle`, dev-only `POST /orders/{id}/advance` (403 in prod), idempotent `cancel_order` | All 5 states, zero illegal skips/reversals, survives restart, clean `track_order` history + remaining ETA |
 | P13 | `pwdlib[argon2]` Argon2id + timing-safe dummy verify, HMAC-hashed `tokens` (`label="session"`, `expires_at`), HttpOnly `twiggy_session` + double-submit `X-CSRF-Token`, `/api/auth/{signup,login,logout,me}` | Zero migration needed; works across REST, Next.js chat, and Bearer MCP |
 | P14 | Profile edit invalidates open unused `Confirmation` rows (`expires_at=now`) only when `diet`/`allergens` change; show-once `/api/tokens` (`label != 'session'`) + `/api/tokens/client-config` (`mcp-remote` for Claude, native HTTP for Cursor) + `/profile` UI | Non-safety edits keep previews valid; raw MCP secrets never stored or re-listed |
+| P15 | Pure-ASGI `SecurityMiddleware` (128 KB limit, `nosniff`/`DENY`/`Referrer-Policy`), strict CORS + allowlists, `max_length`/path bounds across MCP+REST, `Settings.__repr__` + `redact_secrets()`, generic 500 handler (`docs/security_audit.md`) | Avoids `BaseHTTPMiddleware` streaming pitfalls on `/mcp`; eliminates oversized DoS, wildcard CORS, and key leakage |
 
 ## Known issues and open questions
 - **Action needed from user**: create public GitHub repo + Neon + Render + Vercel (`docs/deploy.md`) for live public URL check (P07).
@@ -80,7 +81,8 @@ Location: `data/twiggy_genie_v1/`. 120 restaurants (`R001`–`R120`, 20/city, 8 
 |---|---|---|---|---|---|---|---|
 
 ## Session log (newest first)
-- P14 | done | Profile onboarding/edit + preview invalidation on safety change, show-once revocable MCP tokens + client configs + `/profile` UI; 214 tests green, web build green, live probe verified | - | pending commit
+- P15 | done | Security/isolation audit (`docs/security_audit.md`), 6 fixes (MCP+REST bounds, 128 KB ASGI cap, CORS, secret redaction, headers), `pip-audit` & `npm audit` (0 vulns), 218 tests green, live IDOR/413 probe verified | - | pending commit
+- P14 | done | Profile onboarding/edit + preview invalidation on safety change, show-once revocable MCP tokens + client configs + `/profile` UI; 214 tests green, web build green, live probe verified | - | 312271b
 - P13 | done | Argon2id password hashing, HttpOnly session cookies, double-submit CSRF, rate limits, generic errors, logout, Next.js account UI; 212 tests green, web build green, live probe verified | - | 3066ad4
 - P12 | done | Legal transition matrix, monotonic simulator, dev-only fast-forward, idempotent cancel, `remaining_eta_minutes`, 208 tests green, live restart + MCP probe verified | - | be7b2d3
 - P11 | done | Shared injectable IST clock across REST+MCP search (hide/flag), menu, cart add/update, preview, place; 204 tests (incl. 18 boundary-minute & mid-checkout close tests), web build green, live probe (111/99/12/0 open counts, REST+MCP 409 CLOSED) | - | 9e7bdd1

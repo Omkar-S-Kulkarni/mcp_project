@@ -15,6 +15,8 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.graph.message import add_messages
 from langgraph.types import interrupt
 
+from backend.app.core.security import redact_secrets
+
 # Tools bound to the LLM. place_order is intentionally EXCLUDED so the model can NEVER place
 # an order on its own (GUIDE §7, §10).
 MODEL_TOOL_NAMES: frozenset[str] = frozenset(
@@ -208,8 +210,9 @@ def build_genie_graph(
             except Exception as exc:
                 status = "error"
                 payload = None
-                summary = str(exc)[:180]
-                content = json.dumps({"code": "TOOL_ERROR", "message": str(exc)})
+                safe_msg = redact_secrets(str(exc), ())
+                summary = safe_msg[:180]
+                content = json.dumps({"code": "TOOL_ERROR", "message": safe_msg[:500]})
             duration_ms = round((time.perf_counter() - t0) * 1000, 1)
 
             trace.append(
@@ -293,7 +296,7 @@ def build_genie_graph(
                 reply = f"Could not place order: {summary}"
         except Exception as exc:
             status = "error"
-            summary = str(exc)[:180]
+            summary = redact_secrets(str(exc), ())[:180]
             reply = f"Could not place order: {summary}"
         duration_ms = round((time.perf_counter() - t0) * 1000, 1)
 

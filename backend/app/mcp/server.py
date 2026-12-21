@@ -178,18 +178,25 @@ mcp = FastMCP(
 )
 def search_restaurants(
     query: Annotated[
-        str | None, Field(description="Optional restaurant name/cuisine keyword")
+        str | None,
+        Field(max_length=200, description="Optional restaurant name/cuisine keyword"),
     ] = None,
     city: Annotated[
-        str | None, Field(description="City name; defaults to user's profile city")
+        str | None,
+        Field(max_length=64, description="City name; defaults to user's profile city"),
     ] = None,
-    cuisine: Annotated[str | None, Field(description="Optional exact cuisine filter")] = None,
+    cuisine: Annotated[
+        str | None, Field(max_length=64, description="Optional exact cuisine filter")
+    ] = None,
     diet: Annotated[
         Diet | None,
         Field(description="Optional diet filter (tighten-only vs authenticated profile diet)"),
     ] = None,
     dish_query: Annotated[
-        str | None, Field(description="Optional dish name keyword (e.g. 'veg biryani', 'dosa')")
+        str | None,
+        Field(
+            max_length=120, description="Optional dish name keyword (e.g. 'veg biryani', 'dosa')"
+        ),
     ] = None,
     min_price_rupees: Annotated[
         int | None, Field(ge=0, le=100_000, description="Optional min safe dish price in rupees")
@@ -210,7 +217,7 @@ def search_restaurants(
         int | None, Field(gt=0, le=240, description="Optional maximum estimated ETA in minutes")
     ] = None,
     limit: Annotated[int, Field(ge=1, le=20, description="Page size (default 8)")] = 8,
-    offset: Annotated[int, Field(ge=0, description="Pagination offset")] = 0,
+    offset: Annotated[int, Field(ge=0, le=10_000, description="Pagination offset")] = 0,
 ) -> SearchRestaurantsToolOut:
     user = _require_user()
     effective_city = city.strip() if city and city.strip() else user.city
@@ -297,13 +304,17 @@ def search_restaurants(
     ),
 )
 def get_menu(
-    restaurant_id: Annotated[str, Field(description="Restaurant id such as R001")],
-    query: Annotated[str | None, Field(description="Optional dish name keyword")] = None,
+    restaurant_id: Annotated[
+        str, Field(min_length=1, max_length=16, description="Restaurant id such as R001")
+    ],
+    query: Annotated[
+        str | None, Field(max_length=120, description="Optional dish name keyword")
+    ] = None,
     max_price_rupees: Annotated[
-        int | None, Field(gt=0, description="Optional max price in rupees")
+        int | None, Field(gt=0, le=100_000, description="Optional max price in rupees")
     ] = None,
     limit: Annotated[int, Field(ge=1, le=25, description="Page size (default 8)")] = 8,
-    offset: Annotated[int, Field(ge=0, description="Pagination offset")] = 0,
+    offset: Annotated[int, Field(ge=0, le=10_000, description="Pagination offset")] = 0,
 ) -> MenuResponse:
     user = _require_user()
     session = get_session_factory()()
@@ -352,7 +363,9 @@ def get_menu(
     ),
 )
 def add_to_cart(
-    dish_id: Annotated[str, Field(description="Dish id such as D0001")],
+    dish_id: Annotated[
+        str, Field(min_length=1, max_length=16, description="Dish id such as D0001")
+    ],
     quantity: Annotated[int, Field(ge=1, le=50, description="Quantity to add")] = 1,
 ) -> CartOut:
     user = _require_user()
@@ -408,11 +421,15 @@ def view_cart() -> CartOut:
 )
 def preview_order(
     delivery_address: Annotated[
-        str | None, Field(description="Optional delivery address override")
+        str | None, Field(max_length=500, description="Optional delivery address override")
     ] = None,
     max_budget_rupees: Annotated[
         int | None,
-        Field(gt=0, description="Optional hard budget limit stated in the user request (rupees)"),
+        Field(
+            gt=0,
+            le=1_000_000,
+            description="Optional hard budget limit stated in the user request (rupees)",
+        ),
     ] = None,
 ) -> OrderPreviewOut:
     user = _require_user()
@@ -449,13 +466,17 @@ def preview_order(
 )
 def place_order(
     confirmation_id: Annotated[
-        str, Field(description="Unexpired confirmation_id from preview_order")
+        str,
+        Field(
+            min_length=1, max_length=128, description="Unexpired confirmation_id from preview_order"
+        ),
     ],
     confirm_high_value: Annotated[
         bool, Field(description="Set true ONLY after explicit second yes for orders > Rs 2,000")
     ] = False,
     delivery_address: Annotated[
-        str | None, Field(description="Must match preview_order address if provided")
+        str | None,
+        Field(max_length=500, description="Must match preview_order address if provided"),
     ] = None,
 ) -> OrderOut:
     user = _require_user()
@@ -492,7 +513,9 @@ def place_order(
     ),
 )
 def track_order(
-    order_id: Annotated[str, Field(description="Order id returned by place_order")],
+    order_id: Annotated[
+        str, Field(min_length=1, max_length=64, description="Order id returned by place_order")
+    ],
 ) -> OrderOut:
     user = _require_user()
     session = get_session_factory()()
@@ -520,8 +543,12 @@ def track_order(
     ),
 )
 def cancel_order(
-    order_id: Annotated[str, Field(description="Order id returned by place_order")],
-    reason: Annotated[str | None, Field(description="Optional cancellation reason")] = None,
+    order_id: Annotated[
+        str, Field(min_length=1, max_length=64, description="Order id returned by place_order")
+    ],
+    reason: Annotated[
+        str | None, Field(max_length=250, description="Optional cancellation reason")
+    ] = None,
 ) -> OrderOut:
     user = _require_user()
     session = get_session_factory()()

@@ -48,6 +48,7 @@ class Settings(BaseSettings):
     llm_mode: str = "live"
     cors_origins: str = "http://localhost:3000,http://127.0.0.1:3000"
     cors_origin_regex: str = ""
+    max_request_body_bytes: int = 131_072  # 128 KB limit against oversized payloads
 
     @property
     def normalized_database_url(self) -> str:
@@ -55,7 +56,27 @@ class Settings(BaseSettings):
 
     @property
     def cors_origin_list(self) -> list[str]:
-        return [origin.strip() for origin in self.cors_origins.split(",") if origin.strip()]
+        origins: list[str] = []
+        for raw in self.cors_origins.split(","):
+            origin = raw.strip().rstrip("/")
+            # Never allow wildcard or null origins alongside allow_credentials=True.
+            if not origin or origin in ("*", "null"):
+                continue
+            if origin.startswith(("http://", "https://")):
+                origins.append(origin)
+        return origins
+
+    def secret_values(self) -> tuple[str, ...]:
+        """Return configured non-empty secrets for log/error redaction."""
+        return tuple(
+            val for val in (self.openrouter_api_key, self.groq_api_key, self.token_pepper) if val
+        )
+
+    def __repr__(self) -> str:
+        return (
+            f"Settings(app_env={self.app_env!r}, timezone={self.timezone!r}, "
+            f"llm_mode={self.llm_mode!r}, openrouter_model={self.openrouter_model!r})"
+        )
 
     @property
     def effective_cookie_secure(self) -> bool:

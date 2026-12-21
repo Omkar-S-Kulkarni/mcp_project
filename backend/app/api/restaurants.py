@@ -50,7 +50,7 @@ def get_restaurants(
     ] = None,
     open_only: Annotated[bool, Query(description="Return only open restaurants")] = False,
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
-    offset: Annotated[int, Query(ge=0)] = 0,
+    offset: Annotated[int, Query(ge=0, le=10_000)] = 0,
 ) -> RestaurantListResponse:
     if (user_lat is None) != (user_lng is None):
         raise HTTPException(

@@ -6,7 +6,7 @@ from collections.abc import Callable
 from datetime import datetime
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Path, Query
 from sqlalchemy.orm import Session
 
 from backend.app.api.auth import get_optional_user
@@ -21,7 +21,7 @@ router = APIRouter(tags=["menu"])
 
 @router.get("/restaurants/{restaurant_id}/menu", response_model=MenuResponse)
 def read_menu(
-    restaurant_id: str,
+    restaurant_id: Annotated[str, Path(min_length=1, max_length=16)],
     db: Annotated[Session, Depends(get_db)],
     user: Annotated[AuthenticatedUser | None, Depends(get_optional_user)],
     clock: Annotated[Callable[[], datetime], Depends(get_clock)],

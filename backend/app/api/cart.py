@@ -6,7 +6,7 @@ from collections.abc import Callable
 from datetime import datetime
 from typing import Annotated
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Path
 from sqlalchemy.orm import Session
 
 from backend.app.api.auth import get_current_user
@@ -45,7 +45,7 @@ def add_item(
 
 @router.patch("/items/{dish_id}", response_model=CartOut)
 def update_item(
-    dish_id: str,
+    dish_id: Annotated[str, Path(min_length=1, max_length=16)],
     body: UpdateCartItemRequest,
     user: Annotated[AuthenticatedUser, Depends(get_current_user)],
     db: Annotated[Session, Depends(get_db)],
@@ -56,7 +56,7 @@ def update_item(
 
 @router.delete("/items/{dish_id}", response_model=CartOut)
 def delete_item(
-    dish_id: str,
+    dish_id: Annotated[str, Path(min_length=1, max_length=16)],
     user: Annotated[AuthenticatedUser, Depends(get_current_user)],
     db: Annotated[Session, Depends(get_db)],
 ) -> CartOut:

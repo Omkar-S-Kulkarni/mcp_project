@@ -4,9 +4,13 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import re
 import secrets
+from collections.abc import Sequence
 
 from pwdlib import PasswordHash
+
+_CONTROL_CHARS_RE = re.compile(r"[\x00-\x1f\x7f]")
 
 _PASSWORD_HASH = PasswordHash.recommended()
 # Pre-computed once so unknown-email login checks still execute Argon2id work.
@@ -60,3 +64,24 @@ def verify_token_hash(raw_token: str, expected_hash: str, pepper: str = "") -> b
     """Constant-time comparison of a bearer/session token against its stored hash."""
     computed = hash_token(raw_token, pepper=pepper)
     return hmac.compare_digest(computed, expected_hash)
+
+
+def redact_secrets(text: str, secrets_to_mask: Sequence[str]) -> str:
+    """Mask any non-empty secret values or bearer tokens that might appear in text/logs."""
+    masked = text
+    for secret in secrets_to_mask:
+        if secret and len(secret) >= 4:
+            masked = masked.replace(secret, "[REDACTED]")
+    masked = re.sub(r"(Bearer\s+)[A-Za-z0-9._\-]+", r"\1[REDACTED]", masked)
+    masked = re.sub(r"sk-or-[A-Za-z0-9_\-]+", "[REDACTED]", masked)
+    masked = re.sub(r"gsk_[A-Za-z0-9_\-]+", "[REDACTED]", masked)
+    return masked
+
+
+def sanitize_untrusted_text(text: str, *, max_length: int = 200) -> str:
+    """Strip control characters and collapse whitespace from untrusted dataset text."""
+    cleaned = _CONTROL_CHARS_RE.sub(" ", text)
+    collapsed = " ".join(cleaned.split())
+    if len(collapsed) > max_length:
+        return collapsed[:max_length].rstrip() + "..."
+    return collapsed

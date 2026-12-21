@@ -6,7 +6,7 @@ from collections.abc import Callable
 from datetime import datetime
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, Path, status
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
@@ -82,7 +82,7 @@ def get_all_orders(
 
 @router.get("/{order_id}", response_model=OrderOut)
 def get_single_order(
-    order_id: str,
+    order_id: Annotated[str, Path(min_length=1, max_length=64)],
     user: Annotated[AuthenticatedUser, Depends(get_current_user)],
     db: Annotated[Session, Depends(get_db)],
     clock: Annotated[Callable[[], datetime], Depends(get_clock)],
@@ -92,7 +92,7 @@ def get_single_order(
 
 @router.post("/{order_id}/advance", response_model=OrderOut)
 def advance_single_order(
-    order_id: str,
+    order_id: Annotated[str, Path(min_length=1, max_length=64)],
     user: Annotated[AuthenticatedUser, Depends(get_current_user)],
     db: Annotated[Session, Depends(get_db)],
     clock: Annotated[Callable[[], datetime], Depends(get_clock)],
@@ -110,7 +110,7 @@ def advance_single_order(
 
 @router.post("/{order_id}/cancel", response_model=OrderOut)
 def cancel_single_order(
-    order_id: str,
+    order_id: Annotated[str, Path(min_length=1, max_length=64)],
     user: Annotated[AuthenticatedUser, Depends(get_current_user)],
     db: Annotated[Session, Depends(get_db)],
     clock: Annotated[Callable[[], datetime], Depends(get_clock)],

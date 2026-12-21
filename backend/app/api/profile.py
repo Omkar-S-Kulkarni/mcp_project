@@ -6,7 +6,7 @@ from collections.abc import Callable
 from datetime import datetime
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Request, status
+from fastapi import APIRouter, Depends, Path, Request, status
 from sqlalchemy.orm import Session
 
 from backend.app.api.auth import get_current_user
@@ -87,7 +87,7 @@ def issue_mcp_token(
 
 @router.delete("/api/tokens/{token_id}", response_model=McpTokenMetaOut)
 def delete_mcp_token(
-    token_id: str,
+    token_id: Annotated[str, Path(min_length=1, max_length=64)],
     user: Annotated[AuthenticatedUser, Depends(get_current_user)],
     db: Annotated[Session, Depends(get_db)],
     clock: Annotated[Callable[[], datetime], Depends(get_clock)],
@@ -97,7 +97,7 @@ def delete_mcp_token(
 
 @router.post("/api/tokens/{token_id}/revoke", response_model=McpTokenMetaOut)
 def post_revoke_mcp_token(
-    token_id: str,
+    token_id: Annotated[str, Path(min_length=1, max_length=64)],
     user: Annotated[AuthenticatedUser, Depends(get_current_user)],
     db: Annotated[Session, Depends(get_db)],
     clock: Annotated[Callable[[], datetime], Depends(get_clock)],
