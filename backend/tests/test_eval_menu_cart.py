@@ -44,10 +44,11 @@ def seeded_env(tmp_path: Path) -> Generator[tuple[TestClient, Session], None, No
 
     app.dependency_overrides[get_db] = override_get_db
     app.dependency_overrides[get_clock] = lambda: lambda: BOTH_OPEN_IST
-    client = TestClient(app)
     try:
-        yield client, session
+        with TestClient(app) as client:
+            yield client, session
     finally:
+        app.dependency_overrides.clear()
         session.close()
         engine.dispose()
 
@@ -180,7 +181,7 @@ def test_auth_rejects_missing_invalid_revoked_and_expired_tokens(
     expired_tok = _issue_token(client)
     exp_row = session.scalar(select(Token).where(Token.token_hash == hash_token(expired_tok)))
     assert exp_row is not None
-    exp_row.expires_at = datetime.now(UTC) - timedelta(seconds=10)
+    exp_row.expires_at = BOTH_OPEN_IST - timedelta(seconds=10)
     session.commit()
     assert (
         client.get("/cart", headers={"Authorization": f"Bearer {expired_tok}"}).status_code == 401

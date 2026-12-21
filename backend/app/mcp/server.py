@@ -14,9 +14,11 @@ from fastmcp.server.dependencies import get_access_token
 from mcp.types import ToolAnnotations
 from pydantic import BaseModel, Field
 
-from backend.app.core.errors import AppError
+from backend.app.core.errors import AppError, build_error_payload
+from backend.app.core.logging_utils import get_request_id, set_user_id
 from backend.app.core.safety import Diet
 from backend.app.db.session import get_session_factory
+from backend.app.observability import get_app_logger
 from backend.app.schemas.cart import CartOut
 from backend.app.schemas.eta import EtaBreakdownOut
 from backend.app.schemas.menu import MenuResponse
@@ -114,38 +116,49 @@ class TwiggyTokenVerifier(TokenVerifier):
         )
 
 
+_MCP_LOGGER = get_app_logger("twiggy.mcp")
+
+
 def _require_user() -> AuthenticatedUser:
     access_token = get_access_token()
     if access_token is None or not access_token.token:
-        raise ToolError(
-            json.dumps(
-                {
-                    "code": "UNAUTHORIZED",
-                    "message": "Missing bearer token.",
-                    "fix_hint": "Pass Authorization: Bearer <token> from POST /api/eval/token.",
-                }
-            )
+        payload = build_error_payload(
+            code="UNAUTHORIZED",
+            message="Missing bearer token.",
+            fix_hint="Pass Authorization: Bearer <token> from POST /api/eval/token.",
+            request_id=get_request_id(),
         )
+        _MCP_LOGGER.warning(
+            "mcp_unauthorized", extra={"event": "mcp_error", "code": "UNAUTHORIZED"}
+        )
+        raise ToolError(json.dumps(payload))
     session = get_session_factory()()
     try:
         user = resolve_user_from_token(session, access_token.token)
     finally:
         session.close()
     if user is None:
-        raise ToolError(
-            json.dumps(
-                {
-                    "code": "UNAUTHORIZED",
-                    "message": "Invalid, revoked, or expired bearer token.",
-                    "fix_hint": "Issue a fresh token via POST /api/eval/token.",
-                }
-            )
+        payload = build_error_payload(
+            code="UNAUTHORIZED",
+            message="Invalid, revoked, or expired bearer token.",
+            fix_hint="Issue a fresh token via POST /api/eval/token.",
+            request_id=get_request_id(),
         )
+        _MCP_LOGGER.warning(
+            "mcp_unauthorized", extra={"event": "mcp_error", "code": "UNAUTHORIZED"}
+        )
+        raise ToolError(json.dumps(payload))
+    set_user_id(user.user_id)
     return user
 
 
 def _raise_tool_error(exc: AppError) -> None:
-    raise ToolError(json.dumps(exc.to_payload())) from exc
+    payload = exc.to_payload(request_id=get_request_id())
+    _MCP_LOGGER.warning(
+        "mcp_tool_error",
+        extra={"event": "mcp_error", "code": exc.code, "status_code": exc.status_code},
+    )
+    raise ToolError(json.dumps(payload)) from exc
 
 
 mcp = FastMCP(

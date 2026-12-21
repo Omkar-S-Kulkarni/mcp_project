@@ -10,7 +10,7 @@ from uuid import uuid4
 
 from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError, OperationalError
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from backend.app.config import get_settings
 from backend.app.core.commerce import (
@@ -201,9 +201,13 @@ def _build_order_out(
     now: datetime | None = None,
     eta_breakdown: EtaBreakdownOut | None = None,
     idempotent_replay: bool = False,
+    restaurant_name: str | None = None,
 ) -> OrderOut:
-    restaurant = session.get(Restaurant, order.restaurant_id)
-    restaurant_name = restaurant.name if restaurant else order.restaurant_id
+    if restaurant_name is None:
+        restaurant = session.get(Restaurant, order.restaurant_id)
+        resolved_name = restaurant.name if restaurant else order.restaurant_id
+    else:
+        resolved_name = restaurant_name
     items = [
         OrderItemOut(
             dish_id=item.dish_id,
@@ -216,7 +220,7 @@ def _build_order_out(
     ]
     events = [
         OrderEventOut(status=ev.status, note=ev.note, occurred_at=_ensure_utc(ev.occurred_at))
-        for ev in sorted(order.events, key=lambda oe: oe.occurred_at)
+        for ev in sorted(order.events, key=lambda oe: _ensure_utc(oe.occurred_at))
     ]
     effective_now = now if now is not None else datetime.now(UTC)
     remaining_eta = compute_remaining_eta_minutes(
@@ -229,7 +233,7 @@ def _build_order_out(
         order_id=order.id,
         confirmation_id=order.confirmation_id,
         restaurant_id=order.restaurant_id,
-        restaurant_name=restaurant_name,
+        restaurant_name=resolved_name,
         status=order.status,
         delivery_address=order.delivery_address,
         subtotal_paise=order.subtotal_paise,
@@ -733,10 +737,16 @@ _STAGE_NOTES: dict[str, str] = {
 }
 
 
-def _sync_order_lifecycle(session: Session, order: Order, now: datetime) -> None:
+def _sync_order_lifecycle(
+    session: Session,
+    order: Order,
+    now: datetime,
+    *,
+    auto_commit: bool = True,
+) -> bool:
     """Advance timestamp-based order status monotonically and persist missing OrderEvent rows."""
     if order.status in TERMINAL_STATUSES:
-        return
+        return False
     offsets = parse_stage_offsets(get_settings().order_stage_seconds)
     reached = simulated_order_events(
         placed_at=_ensure_utc(order.placed_at),
@@ -762,9 +772,10 @@ def _sync_order_lifecycle(session: Session, order: Order, now: datetime) -> None
         order.status = latest_stage
         order.updated_at = latest_time
         changed = True
-    if changed:
+    if changed and auto_commit:
         session.commit()
         session.refresh(order)
+    return changed
 
 
 def list_orders(
@@ -774,12 +785,36 @@ def list_orders(
     now: datetime | None = None,
 ) -> list[OrderOut]:
     current = now if now is not None else datetime.now(UTC)
-    orders = session.scalars(
-        select(Order).where(Order.user_id == user.user_id).order_by(Order.placed_at.desc())
-    ).all()
+    orders = list(
+        session.scalars(
+            select(Order)
+            .options(selectinload(Order.items), selectinload(Order.events))
+            .where(Order.user_id == user.user_id)
+            .order_by(Order.placed_at.desc())
+        ).all()
+    )
+    if not orders:
+        return []
+    restaurant_ids = {order.restaurant_id for order in orders}
+    restaurants_by_id = {
+        r.id: r.name
+        for r in session.scalars(select(Restaurant).where(Restaurant.id.in_(restaurant_ids))).all()
+    }
+    any_changed = False
     for order in orders:
-        _sync_order_lifecycle(session, order, current)
-    return [_build_order_out(session, o, now=current) for o in orders]
+        if _sync_order_lifecycle(session, order, current, auto_commit=False):
+            any_changed = True
+    if any_changed:
+        session.commit()
+    return [
+        _build_order_out(
+            session,
+            order,
+            now=current,
+            restaurant_name=restaurants_by_id.get(order.restaurant_id, order.restaurant_id),
+        )
+        for order in orders
+    ]
 
 
 def get_order_status(
@@ -790,7 +825,11 @@ def get_order_status(
     now: datetime | None = None,
 ) -> OrderOut:
     current = now if now is not None else datetime.now(UTC)
-    order = session.scalar(select(Order).where(Order.id == order_id, Order.user_id == user.user_id))
+    order = session.scalar(
+        select(Order)
+        .options(selectinload(Order.items), selectinload(Order.events))
+        .where(Order.id == order_id, Order.user_id == user.user_id)
+    )
     if order is None:
         raise AppError(
             code="NOT_FOUND",
@@ -821,7 +860,11 @@ def advance_order(
         )
 
     current = now if now is not None else datetime.now(UTC)
-    order = session.scalar(select(Order).where(Order.id == order_id, Order.user_id == user.user_id))
+    order = session.scalar(
+        select(Order)
+        .options(selectinload(Order.items), selectinload(Order.events))
+        .where(Order.id == order_id, Order.user_id == user.user_id)
+    )
     if order is None:
         raise AppError(
             code="NOT_FOUND",
@@ -890,7 +933,11 @@ def cancel_order(
 ) -> OrderOut:
     """Idempotently cancel an order belonging to the user while in PLACED or ACCEPTED."""
     current = now if now is not None else datetime.now(UTC)
-    order = session.scalar(select(Order).where(Order.id == order_id, Order.user_id == user.user_id))
+    order = session.scalar(
+        select(Order)
+        .options(selectinload(Order.items), selectinload(Order.events))
+        .where(Order.id == order_id, Order.user_id == user.user_id)
+    )
     if order is None:
         raise AppError(
             code="NOT_FOUND",

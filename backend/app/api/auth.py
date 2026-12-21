@@ -9,12 +9,14 @@ from collections.abc import Callable
 from datetime import datetime
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from fastapi import APIRouter, Depends, Request, Response, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session
 
 from backend.app.api.clock import get_clock
 from backend.app.config import get_settings
+from backend.app.core.errors import AppError
+from backend.app.core.logging_utils import set_user_id
 from backend.app.core.security import generate_csrf_token, verify_csrf_token
 from backend.app.db.session import get_db
 from backend.app.schemas.auth import (
@@ -67,18 +69,22 @@ class SlidingWindowLimiter:
             return True, 0
 
 
-def _unauthorized(detail: str = "Invalid, expired, or missing credentials.") -> HTTPException:
-    return HTTPException(
+def _unauthorized(detail: str = "Invalid, expired, or missing credentials.") -> AppError:
+    return AppError(
+        code="UNAUTHORIZED",
+        message=detail,
         status_code=status.HTTP_401_UNAUTHORIZED,
-        detail={"code": "UNAUTHORIZED", "message": detail},
+        fix_hint="Sign in or supply a valid Authorization: Bearer <token> header.",
         headers={"WWW-Authenticate": "Bearer"},
     )
 
 
-def _csrf_forbidden() -> HTTPException:
-    return HTTPException(
+def _csrf_forbidden() -> AppError:
+    return AppError(
+        code="CSRF_INVALID",
+        message="Missing or invalid CSRF token.",
         status_code=status.HTTP_403_FORBIDDEN,
-        detail={"code": "CSRF_INVALID", "message": "Missing or invalid CSRF token."},
+        fix_hint="Send a matching X-CSRF-Token header for cookie-authenticated mutations.",
     )
 
 
@@ -144,6 +150,7 @@ def get_current_user(
         user = resolve_user_from_token(db, credentials.credentials, now=current_time)
         if user is None:
             raise _unauthorized()
+        set_user_id(user.user_id)
         return user
 
     session_cookie = request.cookies.get(SESSION_COOKIE_NAME)
@@ -153,6 +160,7 @@ def get_current_user(
     if user is None:
         raise _unauthorized()
     _enforce_cookie_csrf_if_needed(request)
+    set_user_id(user.user_id)
     return user
 
 
@@ -173,6 +181,7 @@ def get_optional_user(
         user = resolve_user_from_token(db, credentials.credentials, now=current_time)
         if user is None:
             raise _unauthorized()
+        set_user_id(user.user_id)
         return user
 
     session_cookie = request.cookies.get(SESSION_COOKIE_NAME)
@@ -181,6 +190,7 @@ def get_optional_user(
         if user is None:
             raise _unauthorized()
         _enforce_cookie_csrf_if_needed(request)
+        set_user_id(user.user_id)
         return user
 
     return None
@@ -215,9 +225,11 @@ def _get_auth_limiter(request: Request) -> SlidingWindowLimiter:
 def _enforce_rate_limit(limiter: SlidingWindowLimiter, key: str, message: str) -> None:
     allowed, retry_after = limiter.allow(key)
     if not allowed:
-        raise HTTPException(
+        raise AppError(
+            code="RATE_LIMITED",
+            message=message,
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-            detail={"code": "RATE_LIMITED", "message": message},
+            fix_hint=f"Retry after {retry_after} seconds.",
             headers={"Retry-After": str(retry_after)},
         )
 

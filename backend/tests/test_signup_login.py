@@ -138,9 +138,14 @@ def test_signup_duplicate_email_wrong_password_and_generic_errors(
     )
     assert wrong_pw.status_code == 401
     assert unknown_email.status_code == 401
-    assert wrong_pw.json() == unknown_email.json()
-    assert wrong_pw.json()["code"] == "INVALID_CREDENTIALS"
-    assert wrong_pw.json()["message"] == "Invalid email or password."
+    wrong_body = wrong_pw.json()
+    unknown_body = unknown_email.json()
+    assert wrong_body["request_id"] != unknown_body["request_id"]
+    assert {k: v for k, v in wrong_body.items() if k != "request_id"} == {
+        k: v for k, v in unknown_body.items() if k != "request_id"
+    }
+    assert wrong_body["code"] == "INVALID_CREDENTIALS"
+    assert wrong_body["message"] == "Invalid email or password."
 
 
 def test_csrf_protection_expired_session_and_logout(
@@ -178,7 +183,7 @@ def test_csrf_protection_expired_session_and_logout(
     # Unsafe POST with session cookie and NO/WRONG CSRF token is blocked (403 CSRF_INVALID)
     no_csrf = client.post("/cart/items", json={"dish_id": dish.id, "quantity": 1})
     assert no_csrf.status_code == 403
-    assert no_csrf.json()["detail"]["code"] == "CSRF_INVALID"
+    assert no_csrf.json()["code"] == "CSRF_INVALID"
 
     bad_csrf = client.post(
         "/cart/items",
@@ -186,7 +191,7 @@ def test_csrf_protection_expired_session_and_logout(
         headers={"X-CSRF-Token": "tampered-token"},
     )
     assert bad_csrf.status_code == 403
-    assert bad_csrf.json()["detail"]["code"] == "CSRF_INVALID"
+    assert bad_csrf.json()["code"] == "CSRF_INVALID"
 
     # Unsafe POST with matching X-CSRF-Token succeeds
     ok_cart = client.post(
@@ -202,7 +207,7 @@ def test_csrf_protection_expired_session_and_logout(
     clock_box[0] = saved_time + timedelta(seconds=3601)
     expired = client.get("/api/auth/me")
     assert expired.status_code == 401
-    assert expired.json()["detail"]["code"] == "UNAUTHORIZED"
+    assert expired.json()["code"] == "UNAUTHORIZED"
 
     # Rewind clock, log in freshly, test logout CSRF & token revocation
     clock_box[0] = saved_time + timedelta(seconds=10)
@@ -265,7 +270,7 @@ def test_auth_rate_limit_and_production_cookie_flags(
                 json={"email": "u9@example.com", "password": "wrong-password"},
             )
             assert limited.status_code == 429
-            assert limited.json()["detail"]["code"] == "RATE_LIMITED"
+            assert limited.json()["code"] == "RATE_LIMITED"
             assert "Retry-After" in limited.headers
 
             # Signup in production sets Secure + SameSite=none on cookies

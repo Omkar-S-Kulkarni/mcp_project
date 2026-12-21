@@ -6,11 +6,12 @@ from collections.abc import Callable
 from datetime import datetime
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 
 from backend.app.api.auth import get_optional_user
 from backend.app.api.clock import get_clock
+from backend.app.core.errors import AppError
 from backend.app.core.safety import Diet
 from backend.app.db.session import get_db
 from backend.app.schemas.restaurant import RestaurantListResponse
@@ -53,9 +54,11 @@ def get_restaurants(
     offset: Annotated[int, Query(ge=0, le=10_000)] = 0,
 ) -> RestaurantListResponse:
     if (user_lat is None) != (user_lng is None):
-        raise HTTPException(
+        raise AppError(
+            code="INVALID_COORDS",
+            message="Both user_lat and user_lng must be provided together.",
             status_code=400,
-            detail="Both user_lat and user_lng must be provided together.",
+            fix_hint="Supply both user_lat and user_lng or omit both.",
         )
     explicit_coords = (
         (user_lat, user_lng) if user_lat is not None and user_lng is not None else None

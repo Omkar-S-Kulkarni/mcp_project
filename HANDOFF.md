@@ -3,18 +3,19 @@
 **Agent: read after GUIDE.md. Update at the end of every prompt. Keep it under 150 lines; summarise old entries.**
 
 ## Now
-- Last completed prompt: P16 (Confirmation hardening — 221 tests green, live 20-thread concurrency probe verified)
-- Next prompt: P17 (or complete P07 public deploy via `docs/deploy.md`)
-- App state: Hardened checkout confirmation (`confirmations.idempotency_key` migration `216fd8286738`, safe idempotent retry via `idempotency_key`/`Idempotency-Key` header, single-use `CONFIRMATION_USED`, expiry boundary, cart/price/address/fee hash, high-value gate, SQLite WAL+busy_timeout & lock-retry surviving 20 concurrent calls); security audit (`docs/security_audit.md`); full auth/profile/MCP tokens/safety/search/ETA/hours/lifecycle/agent features operational.
+- Last completed prompt: P17 (Data model and error review — 227 tests green, schema diagram `docs/schema.md`, live unified error & JSON log probe verified)
+- Next prompt: Complete P07 public deploy via `docs/deploy.md` (when ready) or next milestone feature
+- App state: All 13 ORM tables verified (FK cascades/restricts + CheckConstraints + indexes), `get_db` rollback-on-error, N+1 eliminated in `list_orders` & `list_restaurants`, single flat `{code, message, fix_hint?, details?, request_id?}` error payload across REST (`AppError`, `HTTPException`, `RequestValidationError`, `404` route fallback, `413`, `500`) and MCP `ToolError`, `X-Request-Id` propagation, structured JSON logs with secret redaction, and `docs/schema.md` ER diagram generator.
 - Working on: -
 
 ## Run it
 - Install Python / Web deps: `uv sync` and `cd web && npm install`
 - Migrate & seed DB: `uv run alembic upgrade head` and `uv run python -m backend.app.db.seed --strict`
+- Schema diagram check: `uv run python -m backend.app.db.schema_diagram --check`
 - Run API + MCP: `uv run uvicorn backend.app.api.main:app --reload --port 8000` (MCP at `http://localhost:8000/mcp`)
 - Run Web UI: `cd web && npm run dev` (`http://localhost:3000`, `/chat`, `/profile`)
 - Lint / format / typecheck: `uv run ruff check .`, `uv run ruff format --check .`, `uv run pyright`, `cd web && npm run lint && npx tsc --noEmit && npm run build`
-- Tests: `uv run pytest -v` (221 passed)
+- Tests: `uv run pytest -v` (227 passed)
 - Dataset report (P01): `uv run python -m backend.app.services.dataset_report`
 
 ## Deployed
@@ -71,6 +72,7 @@ Location: `data/twiggy_genie_v1/`. 120 restaurants (`R001`–`R120`, 20/city, 8 
 | P14 | Profile edit invalidates open unused `Confirmation` rows (`expires_at=now`) only when `diet`/`allergens` change; show-once `/api/tokens` (`label != 'session'`) + `/api/tokens/client-config` (`mcp-remote` for Claude, native HTTP for Cursor) + `/profile` UI | Non-safety edits keep previews valid; raw MCP secrets never stored or re-listed |
 | P15 | Pure-ASGI `SecurityMiddleware` (128 KB limit, `nosniff`/`DENY`/`Referrer-Policy`), strict CORS + allowlists, `max_length`/path bounds across MCP+REST, `Settings.__repr__` + `redact_secrets()`, generic 500 handler (`docs/security_audit.md`) | Avoids `BaseHTTPMiddleware` streaming pitfalls on `/mcp`; eliminates oversized DoS, wildcard CORS, and key leakage |
 | P16 | Migration `216fd8286738` (`confirmations.idempotency_key` + `UniqueConstraint`), safe retry (`Idempotency-Key`/`idempotency_key` -> `200` + `X-Idempotent-Replay: true`), SQLite WAL + lock retry + empty-cart re-check under concurrency | Single-use without key vs safe retry with key; passes 20-thread concurrency storm cleanly |
+| P17 | Canonical `build_error_payload` across REST+MCP, `RequestContextMiddleware` (`X-Request-Id` + JSON logs with `redact_secrets`), `selectinload` + batched `Restaurant` in `list_orders`, `db/schema_diagram.py` -> `docs/schema.md` | Unified error contract, O(1) queries on orders/restaurants, request tracing, synced 13-table ER diagram |
 
 ## Known issues and open questions
 - **Action needed from user**: create public GitHub repo + Neon + Render + Vercel (`docs/deploy.md`) for live public URL check (P07).
@@ -82,7 +84,8 @@ Location: `data/twiggy_genie_v1/`. 120 restaurants (`R001`–`R120`, 20/city, 8 
 |---|---|---|---|---|---|---|---|
 
 ## Session log (newest first)
-- P16 | done | Confirmation hardening (`216fd8286738` migration, idempotency_key safe retry, all rejection codes, 20-thread concurrency 1 placed / 19 CONFIRMATION_USED & 20/20 shared-key replay), 221 tests green, live probe verified | - | pending commit
+- P17 | done | Data model & error review (FK/constraint/rollback tests, O(1) eager loading in `list_orders`, unified `{code,message,request_id}` across REST+MCP, `X-Request-Id` + structured JSON logs, `docs/schema.md` 13-table ER diagram), 227 tests green, live probe verified | - | pending commit
+- P16 | done | Confirmation hardening (`216fd8286738` migration, idempotency_key safe retry, all rejection codes, 20-thread concurrency 1 placed / 19 CONFIRMATION_USED & 20/20 shared-key replay), 221 tests green, live probe verified | - | 5b8a092
 - P15 | done | Security/isolation audit (`docs/security_audit.md`), 6 fixes (MCP+REST bounds, 128 KB ASGI cap, CORS, secret redaction, headers), `pip-audit` & `npm audit` (0 vulns), 218 tests green, live IDOR/413 probe verified | - | 7bb9fea
 - P14 | done | Profile onboarding/edit + preview invalidation on safety change, show-once revocable MCP tokens + client configs + `/profile` UI; 214 tests green, web build green, live probe verified | - | 312271b
 - P13 | done | Argon2id password hashing, HttpOnly session cookies, double-submit CSRF, rate limits, generic errors, logout, Next.js account UI; 212 tests green, web build green, live probe verified | - | 3066ad4
