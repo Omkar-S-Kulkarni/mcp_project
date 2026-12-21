@@ -1,8 +1,20 @@
-"""Pydantic schemas for restaurant endpoints."""
+"""Pydantic schemas for restaurant search and inline matching dishes."""
 
 from __future__ import annotations
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
+
+
+class DishMatchOut(BaseModel):
+    id: str
+    name: str
+    veg_type: str
+    jain_friendly: bool
+    spice_level: int
+    price_paise: int
+    prep_minutes: int
+    eta_minutes: int | None = None
+    rating: float
 
 
 class RestaurantOut(BaseModel):
@@ -19,6 +31,12 @@ class RestaurantOut(BaseModel):
     open_hours: str
     is_open: bool
     price_band: int
+    estimated_eta_minutes: int | None = None
+    matching_safe_dishes: int = 0
+    min_matching_price_paise: int | None = None
+    rank_score: float = 0.0
+    rank_reason: str = ""
+    matching_dishes: list[DishMatchOut] = Field(default_factory=list)
 
 
 class RestaurantListResponse(BaseModel):
@@ -26,4 +44,5 @@ class RestaurantListResponse(BaseModel):
     total: int
     limit: int
     offset: int
+    has_more: bool = False
     cities: list[str]

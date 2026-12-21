@@ -11,15 +11,14 @@ from fastmcp.server.auth import AccessToken, TokenVerifier
 from fastmcp.server.dependencies import get_access_token
 from mcp.types import ToolAnnotations
 from pydantic import BaseModel, Field
-from sqlalchemy import func, or_, select
 
 from backend.app.core.errors import AppError
-from backend.app.core.safety import DishSafetyInput, check_dish
-from backend.app.db.models import Dish, Restaurant
+from backend.app.core.safety import Diet
 from backend.app.db.session import get_session_factory
 from backend.app.schemas.cart import CartOut
 from backend.app.schemas.menu import MenuResponse
 from backend.app.schemas.order import OrderOut, OrderPreviewOut
+from backend.app.schemas.restaurant import DishMatchOut
 from backend.app.services.auth import AuthenticatedUser, resolve_user_from_token
 from backend.app.services.cart import add_to_cart as svc_add_to_cart
 from backend.app.services.cart import view_cart as svc_view_cart
@@ -28,6 +27,8 @@ from backend.app.services.orders import cancel_order as svc_cancel_order
 from backend.app.services.orders import get_order_status as svc_get_order_status
 from backend.app.services.orders import place_order as svc_place_order
 from backend.app.services.orders import preview_order as svc_preview_order
+from backend.app.services.restaurants import SearchParams
+from backend.app.services.restaurants import search_restaurants as svc_search_restaurants
 
 
 class RestaurantSummaryOut(BaseModel):
@@ -39,8 +40,12 @@ class RestaurantSummaryOut(BaseModel):
     is_open: bool
     open_hours: str
     price_band: int
+    estimated_eta_minutes: int | None = None
     matching_safe_dishes: int = 0
     min_matching_price_paise: int | None = None
+    rank_score: float = 0.0
+    rank_reason: str = ""
+    matching_dishes: list[DishMatchOut] = Field(default_factory=list)
 
 
 class SearchRestaurantsToolOut(BaseModel):
@@ -48,6 +53,7 @@ class SearchRestaurantsToolOut(BaseModel):
     total: int
     limit: int
     offset: int
+    has_more: bool = False
     city_filter: str | None = None
     note: str | None = None
 
@@ -127,8 +133,10 @@ mcp = FastMCP(
     name="search_restaurants",
     description=(
         "Search open Twiggy restaurants (defaults to the user's city). "
-        "Supports cuisine, dish keyword, max price (rupees), rating filter, and pagination. "
-        "Dish matches are checked against the user's diet and allergen constraints."
+        "Supports cuisine, diet (tighten-only), dish keyword, min/max price (rupees), "
+        "rating, spice level (0-5), max ETA (minutes), and pagination. "
+        "Returns top 3 safe matching dishes inline with an explainable rank_reason so "
+        "one call usually suffices."
     ),
     annotations=ToolAnnotations(
         readOnlyHint=True,
@@ -145,14 +153,30 @@ def search_restaurants(
         str | None, Field(description="City name; defaults to user's profile city")
     ] = None,
     cuisine: Annotated[str | None, Field(description="Optional exact cuisine filter")] = None,
+    diet: Annotated[
+        Diet | None,
+        Field(description="Optional diet filter (tighten-only vs authenticated profile diet)"),
+    ] = None,
     dish_query: Annotated[
         str | None, Field(description="Optional dish name keyword (e.g. 'veg biryani', 'dosa')")
     ] = None,
+    min_price_rupees: Annotated[
+        int | None, Field(ge=0, le=100_000, description="Optional min safe dish price in rupees")
+    ] = None,
     max_price_rupees: Annotated[
-        int | None, Field(gt=0, description="Optional max safe dish price in rupees")
+        int | None, Field(gt=0, le=100_000, description="Optional max safe dish price in rupees")
     ] = None,
     min_rating: Annotated[
         float | None, Field(ge=0.0, le=5.0, description="Optional minimum restaurant rating")
+    ] = None,
+    min_spice: Annotated[
+        int | None, Field(ge=0, le=5, description="Optional minimum dish spice level (0-5)")
+    ] = None,
+    max_spice: Annotated[
+        int | None, Field(ge=0, le=5, description="Optional maximum dish spice level (0-5)")
+    ] = None,
+    max_eta_minutes: Annotated[
+        int | None, Field(gt=0, le=240, description="Optional maximum estimated ETA in minutes")
     ] = None,
     limit: Annotated[int, Field(ge=1, le=20, description="Page size (default 8)")] = 8,
     offset: Annotated[int, Field(ge=0, description="Pagination offset")] = 0,
@@ -161,90 +185,61 @@ def search_restaurants(
     effective_city = city.strip() if city and city.strip() else user.city
     session = get_session_factory()()
     try:
-        stmt = select(Restaurant).where(Restaurant.is_open.is_(True))
-        if effective_city:
-            stmt = stmt.where(func.lower(Restaurant.city) == effective_city.lower())
-        if cuisine and cuisine.strip():
-            stmt = stmt.where(func.lower(Restaurant.cuisine) == cuisine.strip().lower())
-        if min_rating is not None:
-            stmt = stmt.where(Restaurant.rating >= min_rating)
-        if query and query.strip():
-            term = f"%{query.strip().lower()}%"
-            stmt = stmt.where(
-                or_(
-                    func.lower(Restaurant.name).like(term),
-                    func.lower(Restaurant.cuisine).like(term),
-                )
+        resp = svc_search_restaurants(
+            session,
+            SearchParams(
+                q=query,
+                city=effective_city,
+                cuisine=cuisine,
+                diet=diet,
+                dish_query=dish_query,
+                min_price_rupees=min_price_rupees,
+                max_price_rupees=max_price_rupees,
+                min_rating=min_rating,
+                min_spice=min_spice,
+                max_spice=max_spice,
+                max_eta_minutes=max_eta_minutes,
+                open_only=True,
+                limit=limit,
+                offset=offset,
+                max_matching_dishes=3,
+                # Do not search or return raw descriptions (GUIDE §11 prompt-injection defence).
+                include_description_in_search=False,
+            ),
+            profile_constraints=user.constraints,
+            user_id=user.user_id,
+        )
+        summaries = [
+            RestaurantSummaryOut(
+                id=item.id,
+                name=item.name,
+                city=item.city,
+                cuisine=item.cuisine,
+                rating=item.rating,
+                is_open=item.is_open,
+                open_hours=item.open_hours,
+                price_band=item.price_band,
+                estimated_eta_minutes=item.estimated_eta_minutes,
+                matching_safe_dishes=item.matching_safe_dishes,
+                min_matching_price_paise=item.min_matching_price_paise,
+                rank_score=item.rank_score,
+                rank_reason=item.rank_reason,
+                matching_dishes=item.matching_dishes,
             )
-        restaurants = session.scalars(
-            stmt.order_by(Restaurant.rating.desc(), Restaurant.id.asc())
-        ).all()
-
-        results: list[RestaurantSummaryOut] = []
-        dish_term = dish_query.strip().lower() if dish_query and dish_query.strip() else None
-        max_paise = max_price_rupees * 100 if max_price_rupees is not None else None
-        dish_tokens = [
-            tok
-            for tok in (dish_term.split() if dish_term else [])
-            if tok not in ("veg", "vegetarian", "jain", "nonveg", "egg", "dish", "food")
+            for item in resp.items
         ]
-
-        for rest in restaurants:
-            matching_count = 0
-            min_price: int | None = None
-            if dish_term is not None or max_paise is not None:
-                dishes = session.scalars(select(Dish).where(Dish.restaurant_id == rest.id)).all()
-                for dish in dishes:
-                    if not check_dish(
-                        DishSafetyInput(
-                            id=dish.id,
-                            name=dish.name,
-                            veg_type=dish.veg_type,
-                            jain_friendly=dish.jain_friendly,
-                            allergens=dish.allergens,
-                        ),
-                        user.constraints,
-                    ).ok:
-                        continue
-                    if max_paise is not None and dish.price_paise > max_paise:
-                        continue
-                    name_lower = dish.name.lower()
-                    if dish_tokens and not all(tok in name_lower for tok in dish_tokens):
-                        continue
-                    matching_count += 1
-                    if min_price is None or dish.price_paise < min_price:
-                        min_price = dish.price_paise
-                if matching_count == 0:
-                    continue
-
-            results.append(
-                RestaurantSummaryOut(
-                    id=rest.id,
-                    name=rest.name,
-                    city=rest.city,
-                    cuisine=rest.cuisine,
-                    rating=rest.rating,
-                    is_open=rest.is_open,
-                    open_hours=rest.open_hours,
-                    price_band=rest.price_band,
-                    matching_safe_dishes=matching_count,
-                    min_matching_price_paise=min_price,
-                )
-            )
-
-        # Do not return raw restaurant descriptions to the model (GUIDE §11 prompt-injection defence).
         note = None
-        if not results:
+        if not summaries:
             note = (
                 f"No open restaurants matched in {effective_city}. "
-                "Try loosening price/dish filters or searching another city."
+                "Try loosening price/dish/spice/ETA filters or searching another city."
             )
-        page = results[offset : offset + limit]
         return SearchRestaurantsToolOut(
-            items=page,
-            total=len(results),
-            limit=limit,
-            offset=offset,
+            items=summaries,
+            total=resp.total,
+            limit=resp.limit,
+            offset=resp.offset,
+            has_more=resp.has_more,
             city_filter=effective_city,
             note=note,
         )
