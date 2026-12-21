@@ -242,7 +242,7 @@ def test_restaurants_api_filters_and_pagination(migrated_session: Session) -> No
 
     health = client.get("/health")
     assert health.status_code == 200
-    assert health.json() == {"status": "ok"}
+    assert health.json() == {"status": "ok", "database": "ok"}
 
     all_res = client.get("/restaurants")
     assert all_res.status_code == 200

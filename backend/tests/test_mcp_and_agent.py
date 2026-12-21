@@ -418,7 +418,11 @@ def test_extract_json_payload_handles_content_blocks() -> None:
 
 def test_health_and_existing_rest_routes_with_mcp_mounted() -> None:
     app = create_app()
-    with TestClient(app) as client:
-        assert client.get("/health").status_code == 200
-        assert client.get("/cart").status_code == 401
-        assert isinstance(Session, type)
+    try:
+        with TestClient(app) as client:
+            assert client.get("/health").status_code == 200
+            assert client.get("/cart").status_code == 401
+            assert isinstance(Session, type)
+    finally:
+        get_engine().dispose()
+        get_engine.cache_clear()

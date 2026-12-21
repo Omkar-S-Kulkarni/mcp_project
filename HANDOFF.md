@@ -3,9 +3,9 @@
 **Agent: read after GUIDE.md. Update at the end of every prompt. Keep it under 150 lines; summarise old entries.**
 
 ## Now
-- Last completed prompt: P06 (P05 code/MCP/UI also committed in `f8136f1`; live OpenRouter run still needs `OPENROUTER_API_KEY` + `OPENROUTER_MODEL` in `.env`)
-- Next prompt: P07 (Auth signup/login/profile, SSE streaming, or live LLM eval once key is provided)
-- App state: Hardened FastMCP server (`fastmcp==3.4.16` + `mcp==1.30.0`) mounted directly at `/mcp` with all **8 exact GUIDE §3 tools**, Pydantic input/output schemas, `structuredContent`, full `ToolAnnotations`, typed `isError` payloads, pagination, custom bearer `TokenVerifier`; timestamp-based order lifecycle simulator (`PLACED → ACCEPTED → PREPARING → OUT_FOR_DELIVERY → DELIVERED`) + `cancel_order`; LangGraph Genie agent (`langchain-mcp-adapters`, Confirm-only `place_order` gate); Next.js `/` & `/chat`.
+- Last completed prompt: P07 (deploy configs, startup migrations, DB-checked `/health`, CORS regex, cold-start UI, `docs/deploy.md` done & tested locally; **live public deploy awaits user's GitHub, Neon, Render, Vercel accounts**)
+- Next prompt: Complete P07 public deploy (see `docs/deploy.md`) + P05 live OpenRouter run (needs `.env` key), then P08 (auth signup/login/profile, search filters, SSE streaming)
+- App state: Full local API + FastMCP (`/mcp`, all 8 exact tools) + LangGraph Genie agent (`langchain-mcp-adapters`, Confirm-only `place_order` gate) + Next.js UI (`/` & `/chat` with cold-start retry banner) + Docker/Render/Neon deploy artifacts (`Dockerfile`, `render.yaml`, `scripts/start.sh`, `docs/deploy.md`).
 - Working on: -
 
 ## Run it
@@ -18,20 +18,20 @@
 - Dataset report (P01): `uv run python -m backend.app.services.dataset_report`
 
 ## Deployed
-- API / MCP URL: not deployed yet
-- Web URL: not deployed yet
+- API / MCP URL: not deployed yet (follow `docs/deploy.md`)
+- Web URL: not deployed yet (follow `docs/deploy.md`)
 - Repo: local git (`main` branch, no remote yet)
 
 ## Environment variables (names only, never values)
-DATABASE_URL, OPENROUTER_API_KEY, OPENROUTER_MODEL, OPENROUTER_BASE_URL, GROQ_API_KEY, GROQ_MODEL, GROQ_BASE_URL, LLM_MODE, APP_ENV, LOG_LEVEL, TIMEZONE, DEFAULT_MINUTES_PER_KM, DELIVERY_FEE_PAISE, HIGH_VALUE_THRESHOLD_PAISE, CONFIRMATION_TTL_SECONDS, ORDER_STAGE_SECONDS, TOKEN_PEPPER, EVAL_TOKEN_RATE_LIMIT, EVAL_TOKEN_RATE_WINDOW_SECONDS, NEXT_PUBLIC_API_URL, CORS_ORIGINS, MCP_SERVER_URL
+DATABASE_URL, PORT, OPENROUTER_API_KEY, OPENROUTER_MODEL, OPENROUTER_BASE_URL, GROQ_API_KEY, GROQ_MODEL, GROQ_BASE_URL, LLM_MODE, APP_ENV, LOG_LEVEL, TIMEZONE, DEFAULT_MINUTES_PER_KM, DELIVERY_FEE_PAISE, HIGH_VALUE_THRESHOLD_PAISE, CONFIRMATION_TTL_SECONDS, ORDER_STAGE_SECONDS, TOKEN_PEPPER, EVAL_TOKEN_RATE_LIMIT, EVAL_TOKEN_RATE_WINDOW_SECONDS, NEXT_PUBLIC_API_URL, CORS_ORIGINS, CORS_ORIGIN_REGEX, MCP_SERVER_URL
 
 ## Requirement status
 | ID | Status | Proof (test or demo step) |
 |---|---|---|
-| M1 | partial | Fresh eval user/profile/hashed token, isolated carts & orders; signup/login next |
-| M2 | partial | Search (`q`, `city`, dish/price/rating/pagination), menu, cart, clock/open-hours, preview/place, lifecycle simulator & cancel |
-| M3 | done (local) | All 8 exact MCP tools with input/output schemas, `structuredContent`, annotations, typed `isError`, 401 auth; external Inspector/Cursor/Claude docs pending |
-| M4 | partial | LangGraph Genie via `langchain-mcp-adapters` + `interrupt()` Confirm button + `/chat` UI; live OpenRouter run pending key |
+| M1 | partial | Eval user/profile/hashed token, isolated carts & orders; signup/login next |
+| M2 | partial | Search, menu, cart, clock/open-hours, preview/place, lifecycle simulator & cancel |
+| M3 | done (local) | All 8 exact MCP tools with input/output schemas, `structuredContent`, annotations, typed `isError`, 401 auth |
+| M4 | partial | LangGraph Genie + `interrupt()` Confirm button + `/chat` UI; live OpenRouter run pending key |
 | M5 | partial | `checkDish` in menu/cart/preview/place/MCP, > ₹2,000 gate, no descriptions to model, `place_order` blocked from LLM |
 | M6 | not started | 40 intents profiled |
 | G1 | partial | Visible tool trace panel with latency per step; SSE streaming next |
@@ -51,7 +51,7 @@ Location: `data/twiggy_genie_v1/`. 120 restaurants (`R001`–`R120`, 20/city, 8 
 3. `allergens=[]` vs `NULL`/invalid (fail closed); `Fish Fry` missing `fish` tag; `Chicken Kathi Roll` is `nonveg`+`egg`.
 4. README claims `price_band` 1–4 (actual 1–3) and `spice_level` 1–5 (actual 0–5).
 5. Local dev defaults to SQLite when `DATABASE_URL` is unset; Postgres/Neon ready via `DATABASE_URL`.
-6. `langchain-mcp-adapters==0.3.1` fails to import with `mcp>=2.0.0` → pinned `mcp>=1.24.0,<2.0.0` (`1.30.0`) and `fastmcp==3.4.16`.
+6. `langchain-mcp-adapters==0.3.1` fails with `mcp>=2.0.0` → pinned `mcp>=1.24.0,<2.0.0` (`1.30.0`) & `fastmcp==3.4.16`.
 7. Starlette 1.11.2 deprecates `httpx` in `TestClient` → dev dep uses `httpx2`.
 8. `alembic` 1.20 requires `path_separator = os`; SQLAlchemy `UPDATE` uses `synchronize_session=False` for SQLite datetimes.
 
@@ -59,23 +59,26 @@ Location: `data/twiggy_genie_v1/`. 120 restaurants (`R001`–`R120`, 20/city, 8 
 | Prompt | Decision | Why |
 |---|---|---|
 | P01–P04 | Root `pyproject.toml`, pure `core/`, portable `JSONB`, HMAC-SHA256 tokens, `checkDish`, atomic `UPDATE` confirm | Core safety & schema foundation |
-| P05 | Pin `fastmcp==3.4.16` + `mcp>=1.24.0,<2.0.0`; mount `mcp.http_app(path="/mcp")` at `/` | Compatibility with `langchain-mcp-adapters` and zero `307` redirect |
-| P05 | Withhold `place_order` from `model.bind_tools()`; block in `tools_node`; omit restaurant descriptions | Enforces Confirm gate & prompt-injection defence |
-| P06 | Timestamp-based lifecycle simulator (`ORDER_STAGE_SECONDS=0,15,45,90,150`) persisted as `order_events` | Survives restarts; idempotent across reads; cancels allowed only in `PLACED`/`ACCEPTED` |
-| P06 | Full `ToolAnnotations`, `outputSchema`, `structuredContent`, `offset`/`limit=8` pagination, `isError` JSON payloads | Matches GUIDE §3 & §9 completely |
+| P05 | `fastmcp==3.4.16` + `mcp<2`, mount `path="/mcp"` at `/`, `place_order` withheld behind `interrupt()` | Adapter compat, no `307`, Confirm gate |
+| P06 | Timestamp-based lifecycle simulator (`ORDER_STAGE_SECONDS`) + all 8 tools with schemas/annotations/errors | Survives free-host sleeps; matches GUIDE §3 & §9 |
+| P07 | Render Free (512 MB, 15m sleep, 30–60s cold start) + Neon Free (1 GB, 100 CU-h, 5m suspend) + Vercel Hobby | Zero-cost stack; limits documented in `docs/deploy.md` |
+| P07 | `scripts/start.sh` (`alembic upgrade head && seed --strict && uvicorn`), `.gitattributes` LF, dynamic `PORT` for `MCP_SERVER_URL`, DB ping on `/health`, `CORS_ORIGIN_REGEX` | Safe repeatable deploys and Vercel previews |
+| P07 | `ServerStatusBanner` + `fetchWithColdStartRetry` in `web/` | Friendly cold-start UX during Render wake-up |
 
 ## Known issues and open questions
-- **Action needed from user for live P05 LLM run**: create `.env` from `.env.example`, add `OPENROUTER_API_KEY` and `OPENROUTER_MODEL`.
-- **Optional (before deploy)**: add Neon Postgres `DATABASE_URL` and replace `InMemorySaver` with Postgres checkpointer.
+- **Action needed from user**:
+  1. Create public GitHub repo + Neon Postgres + Render Blueprint + Vercel project (`docs/deploy.md`) to finish live public URL & `/mcp` check.
+  2. Add `OPENROUTER_API_KEY` + `OPENROUTER_MODEL` to `.env` (and Render) for live Genie chat.
+- `InMemorySaver` resets paused chat threads if Render sleeps; migrate to Postgres checkpointer in the agent-hardening step.
 
 ## Eval history
 | Date | Model | Cases | Success | Violations | Avg tools | p50 latency | Notes |
 |---|---|---|---|---|---|---|---|
 
 ## Session log (newest first)
-- P06 | done | ruff + pyright + pytest (40 passed), live 8-tool `fastmcp.Client` probe (schemas, annotations, 401, fake `place_order`, track, cancel) | - | pending commit
-- P05 | partial (code/MCP/graph/UI done; live LLM awaiting key) | ruff + pyright + pytest (38 passed), Next.js build, live API+MCP+`/chat` probe | Needs `OPENROUTER_API_KEY` & `OPENROUTER_MODEL` | f8136f1
+- P07 | partial (deploy kit + cold-start UI done; public deploy awaiting user accounts) | ruff + pyright + pytest (44 passed), Next.js lint/tsc/build, live `/health` DB probe | Public GitHub/Neon/Render/Vercel deploy | pending commit
+- P06 | done | ruff + pyright + pytest (40 passed), live 8-tool MCP probe | - | 02b437c
+- P05 | partial (live LLM awaiting key) | ruff + pyright + pytest (38 passed), Next.js build, live API+MCP probe | Needs OpenRouter key | f8136f1
 - P04 | done | ruff + pyright + pytest (32 passed incl. race), live probe | - | 342468a
 - P03 | done | ruff + pyright + pytest (26 passed), live probe | - | ec34d81
-- P02 | done | Alembic, double-seed (`120`/`3000`), pytest (13 passed), API & Next.js probes | Neon URL pending | 041b0bc
-- P01 | done | Dataset profiled (120/3,000/40, 22 anomalies), pytest (7 passed) | - | b9ba03f
+- P02–P01 | done | Alembic, double-seed (`120`/`3000`), dataset profile (22 anomalies), pytest | - | 041b0bc, b9ba03f

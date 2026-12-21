@@ -33,7 +33,8 @@ class Settings(BaseSettings):
     token_pepper: str = ""
     eval_token_rate_limit: int = 120
     eval_token_rate_window_seconds: int = 60
-    mcp_server_url: str = "http://127.0.0.1:8000/mcp"
+    mcp_server_url: str = ""
+    port: int = 8000
     openrouter_api_key: str = ""
     openrouter_model: str = ""
     openrouter_base_url: str = "https://openrouter.ai/api/v1"
@@ -42,6 +43,7 @@ class Settings(BaseSettings):
     groq_base_url: str = "https://api.groq.com/openai/v1"
     llm_mode: str = "live"
     cors_origins: str = "http://localhost:3000,http://127.0.0.1:3000"
+    cors_origin_regex: str = ""
 
     @property
     def normalized_database_url(self) -> str:
@@ -50,6 +52,12 @@ class Settings(BaseSettings):
     @property
     def cors_origin_list(self) -> list[str]:
         return [origin.strip() for origin in self.cors_origins.split(",") if origin.strip()]
+
+    @property
+    def effective_mcp_server_url(self) -> str:
+        if self.mcp_server_url.strip():
+            return self.mcp_server_url.strip()
+        return f"http://127.0.0.1:{self.port}/mcp"
 
 
 @lru_cache(maxsize=1)

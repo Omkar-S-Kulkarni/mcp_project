@@ -62,7 +62,7 @@ async def _load_mcp_tools(bearer_token: str) -> list[Any]:
         {
             "twiggy": {
                 "transport": "streamable_http",
-                "url": settings.mcp_server_url,
+                "url": settings.effective_mcp_server_url,
                 "headers": {"Authorization": f"Bearer {bearer_token}"},
             }
         }

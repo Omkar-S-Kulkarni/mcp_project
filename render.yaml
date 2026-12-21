@@ -1,0 +1,49 @@
+services:
+  - type: web
+    name: twiggy-genie-api
+    runtime: docker
+    plan: free
+    region: singapore
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: APP_ENV
+        value: production
+      - key: DATABASE_URL
+        sync: false
+      - key: OPENROUTER_API_KEY
+        sync: false
+      - key: OPENROUTER_MODEL
+        sync: false
+      - key: OPENROUTER_BASE_URL
+        value: https://openrouter.ai/api/v1
+      - key: GROQ_API_KEY
+        sync: false
+      - key: GROQ_MODEL
+        sync: false
+      - key: GROQ_BASE_URL
+        value: https://api.groq.com/openai/v1
+      - key: LLM_MODE
+        value: live
+      - key: TIMEZONE
+        value: Asia/Kolkata
+      - key: DEFAULT_MINUTES_PER_KM
+        value: "4.0"
+      - key: DELIVERY_FEE_PAISE
+        value: "0"
+      - key: HIGH_VALUE_THRESHOLD_PAISE
+        value: "200000"
+      - key: CONFIRMATION_TTL_SECONDS
+        value: "300"
+      - key: ORDER_STAGE_SECONDS
+        value: "0,15,45,90,150"
+      - key: TOKEN_PEPPER
+        generateValue: true
+      - key: EVAL_TOKEN_RATE_LIMIT
+        value: "120"
+      - key: EVAL_TOKEN_RATE_WINDOW_SECONDS
+        value: "60"
+      - key: CORS_ORIGINS
+        sync: false
+      - key: CORS_ORIGIN_REGEX
+        value: ^https://.*\.vercel\.app$

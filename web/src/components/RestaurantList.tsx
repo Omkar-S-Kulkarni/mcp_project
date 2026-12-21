@@ -2,9 +2,9 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { ServerStatusBanner } from "@/components/ServerStatusBanner";
+import { API_BASE, fetchWithColdStartRetry } from "@/lib/api";
 import type { Restaurant, RestaurantListResponse } from "@/lib/types";
-
-const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 
 export function RestaurantList() {
   const [query, setQuery] = useState("");
@@ -24,9 +24,11 @@ export function RestaurantList() {
         const params = new URLSearchParams({ limit: "120" });
         if (query.trim()) params.set("q", query.trim());
         if (city) params.set("city", city);
-        const res = await fetch(`${API_BASE}/restaurants?${params.toString()}`, {
-          signal: controller.signal,
-        });
+        const res = await fetchWithColdStartRetry(
+          `${API_BASE}/restaurants?${params.toString()}`,
+          { signal: controller.signal },
+          { retries: 2, baseDelayMs: 1500 },
+        );
         if (!res.ok) {
           throw new Error(`API returned ${res.status}`);
         }
@@ -71,6 +73,8 @@ export function RestaurantList() {
           Genie Chat →
         </Link>
       </header>
+
+      <ServerStatusBanner />
 
       <div className="mb-6 flex flex-col gap-3 sm:flex-row">
         <input

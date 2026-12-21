@@ -2,6 +2,8 @@
 
 import Link from "next/link";
 import { useCallback, useState } from "react";
+import { ServerStatusBanner } from "@/components/ServerStatusBanner";
+import { API_BASE, fetchWithColdStartRetry } from "@/lib/api";
 import type {
   CartState,
   ChatResponse,
@@ -9,8 +11,6 @@ import type {
   PlacedOrder,
   ToolTraceEntry,
 } from "@/lib/types";
-
-const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 
 interface ChatMessage {
   role: "user" | "assistant";
@@ -64,11 +64,15 @@ export function GenieChat() {
       .split(",")
       .map((s) => s.trim())
       .filter(Boolean);
-    const res = await fetch(`${API_BASE}/api/eval/token`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ diet, allergens, city, budget }),
-    });
+    const res = await fetchWithColdStartRetry(
+      `${API_BASE}/api/eval/token`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ diet, allergens, city, budget }),
+      },
+      { retries: 2, baseDelayMs: 1500 },
+    );
     if (!res.ok) {
       const body = await res.json().catch(() => ({}));
       throw new Error(body?.detail?.message ?? body?.message ?? `Token error (${res.status})`);
@@ -203,6 +207,8 @@ export function GenieChat() {
           ← Restaurants
         </Link>
       </header>
+
+      <ServerStatusBanner />
 
       <section className="flex flex-wrap items-end gap-3 rounded-lg border border-zinc-200 bg-zinc-50 p-4 dark:border-zinc-800 dark:bg-zinc-900/50">
         <label className="flex flex-col gap-1 text-xs font-medium text-zinc-600 dark:text-zinc-400">
