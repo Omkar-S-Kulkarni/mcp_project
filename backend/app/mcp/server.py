@@ -176,11 +176,11 @@ mcp = FastMCP(
 @mcp.tool(
     name="search_restaurants",
     description=(
-        "Search open Twiggy restaurants (defaults to the user's city). "
-        "Supports cuisine, diet (tighten-only), dish keyword, min/max price (rupees), "
-        "rating, spice level (0-5), max ETA (minutes), and pagination. "
-        "Returns top 3 safe matching dishes inline with an explainable rank_reason so "
-        "one call usually suffices."
+        "Discover open Twiggy restaurants and matching safe dishes (defaults to the user's profile city). "
+        "Use this FIRST when looking up food by city, cuisine, dish keyword (e.g. 'veg biryani'), "
+        "min/max price (rupees), rating, spice level (0-5), or max ETA (minutes). "
+        "Returns up to 3 matching safe dishes inline with prices, ETA breakdown, and rank_reason so "
+        "one call usually suffices; prefer get_menu only for a specific known restaurant_id."
     ),
     annotations=ToolAnnotations(
         readOnlyHint=True,
@@ -306,8 +306,9 @@ def search_restaurants(
 @mcp.tool(
     name="get_menu",
     description=(
-        "Fetch a restaurant's menu filtered by the user's diet and allergens. "
-        "Supports dish keyword, max price (rupees), and pagination."
+        "Fetch one specific restaurant's menu (using a known restaurant_id such as R001) "
+        "filtered by the user's diet and allergens. Supports dish keyword, max price (rupees), "
+        "and pagination. Never guess a restaurant_id; call search_restaurants first."
     ),
     annotations=ToolAnnotations(
         readOnlyHint=True,
@@ -365,8 +366,9 @@ def get_menu(
 @mcp.tool(
     name="add_to_cart",
     description=(
-        "Add a safe dish to the user's cart. Enforces diet, allergens, open restaurant, "
-        "and one-restaurant-per-cart rules server-side."
+        "Add a safe dish_id (discovered via search_restaurants or get_menu) and quantity to the user's cart. "
+        "Server-side checks enforce diet, allergens, open hours, and the one-restaurant-per-cart rule "
+        "(cross-restaurant adds fail with CART_RESTAURANT_CONFLICT instead of wiping the cart)."
     ),
     annotations=ToolAnnotations(
         readOnlyHint=False,
@@ -401,7 +403,10 @@ def add_to_cart(
 
 @mcp.tool(
     name="view_cart",
-    description="View the authenticated user's current server-side cart.",
+    description=(
+        "Read-only check of the authenticated user's current server-side cart items, restaurant, "
+        "and subtotal before adding more dishes or calling preview_order."
+    ),
     annotations=ToolAnnotations(
         readOnlyHint=True,
         destructiveHint=False,
@@ -421,9 +426,9 @@ def view_cart() -> CartOut:
 @mcp.tool(
     name="preview_order",
     description=(
-        "Create an order preview and 5-minute confirmation_id for the current cart, "
-        "with authoritative totals, ETA, and safety receipt. Always show the preview "
-        "to the user and wait for explicit confirmation before placing the order."
+        "Compute an authoritative quote and 5-minute confirmation_id for the current cart "
+        "(totals, delivery fee, ETA breakdown, safety_receipt) without placing the order. "
+        "Always call before place_order, show the preview to the user, and wait for explicit YES."
     ),
     annotations=ToolAnnotations(
         readOnlyHint=False,
@@ -466,8 +471,8 @@ def preview_order(
 @mcp.tool(
     name="place_order",
     description=(
-        "Place an order using a valid, unexpired confirmation_id returned by preview_order. "
-        "CRITICAL: show the preview to the user and get an explicit YES before calling this tool. "
+        "Finalize and place an order using an unexpired confirmation_id from preview_order. "
+        "CRITICAL: show preview_order to the user and get explicit YES before calling this tool. "
         "Orders over Rs 2,000 require confirm_high_value=true after a second explicit yes."
     ),
     annotations=ToolAnnotations(
@@ -522,9 +527,9 @@ def place_order(
 @mcp.tool(
     name="track_order",
     description=(
-        "Track an order belonging to the authenticated user. Returns current state, "
-        "event history, and remaining ETA in minutes. Advances simulated lifecycle "
-        "status based on elapsed time (PLACED -> ACCEPTED -> PREPARING -> OUT_FOR_DELIVERY -> DELIVERED)."
+        "Check status, event history, and remaining ETA in minutes for an order_id returned by place_order. "
+        "Advances simulated lifecycle by elapsed time (PLACED -> ACCEPTED -> PREPARING -> OUT_FOR_DELIVERY -> DELIVERED). "
+        "Use track_order for status lookups; use cancel_order only to cancel."
     ),
     annotations=ToolAnnotations(
         readOnlyHint=False,
@@ -553,8 +558,9 @@ def track_order(
 @mcp.tool(
     name="cancel_order",
     description=(
-        "Cancel an order belonging to the authenticated user. "
-        "Allowed only when the order status is PLACED or ACCEPTED. Idempotent if already CANCELLED."
+        "Destructively cancel an order_id belonging to the authenticated user. "
+        "Allowed ONLY while order status is PLACED or ACCEPTED (later states fail with CANNOT_CANCEL); "
+        "repeating on an already-cancelled order is idempotent. Do not use for status checks (use track_order)."
     ),
     annotations=ToolAnnotations(
         readOnlyHint=False,

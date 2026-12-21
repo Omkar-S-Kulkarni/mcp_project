@@ -3,19 +3,20 @@
 **Agent: read after GUIDE.md. Update at the end of every prompt. Keep it under 150 lines; summarise old entries.**
 
 ## Now
-- Last completed prompt: P17 (Data model and error review — 227 tests green, schema diagram `docs/schema.md`, live unified error & JSON log probe verified)
-- Next prompt: Complete P07 public deploy via `docs/deploy.md` (when ready) or next milestone feature
-- App state: All 13 ORM tables verified (FK cascades/restricts + CheckConstraints + indexes), `get_db` rollback-on-error, N+1 eliminated in `list_orders` & `list_restaurants`, single flat `{code, message, fix_hint?, details?, request_id?}` error payload across REST (`AppError`, `HTTPException`, `RequestValidationError`, `404` route fallback, `413`, `500`) and MCP `ToolError`, `X-Request-Id` propagation, structured JSON logs with secret redaction, and `docs/schema.md` ER diagram generator.
+- Last completed prompt: P18 (MCP contract tests — 230 tests green; 8-tool snapshot, Draft 2020-12 `outputSchema` validation, `2025-03-26`/`2025-06-18`/`2025-11-25` clients, and live local HTTP runner verified; deployed URL check awaiting user Render/Neon URL)
+- Next prompt: Deploy live URL (`docs/deploy.md`) & run `uv run python -m backend.app.mcp.contract --base-url <DEPLOYED_URL>` (or proceed to next milestone feature)
+- App state: Hardened FastMCP `/mcp` with disambiguated tool descriptions + frozen snapshot `backend/tests/snapshots/mcp_contract_snapshot.json`, `backend/app/mcp/contract.py` runner (`--check-snapshot` / `--base-url`), full 2025-era (`2025-03-26`) & current (`2025-11-25`) protocol verification, plus all P01–P17 commerce, auth, safety, search, ETA, hours, lifecycle, and observability features.
 - Working on: -
 
 ## Run it
 - Install Python / Web deps: `uv sync` and `cd web && npm install`
 - Migrate & seed DB: `uv run alembic upgrade head` and `uv run python -m backend.app.db.seed --strict`
-- Schema diagram check: `uv run python -m backend.app.db.schema_diagram --check`
+- Schema diagram / MCP snapshot check: `uv run python -m backend.app.db.schema_diagram --check` and `uv run python -m backend.app.mcp.contract --check-snapshot`
 - Run API + MCP: `uv run uvicorn backend.app.api.main:app --reload --port 8000` (MCP at `http://localhost:8000/mcp`)
+- Remote MCP contract suite: `uv run python -m backend.app.mcp.contract --base-url <API_BASE_URL>`
 - Run Web UI: `cd web && npm run dev` (`http://localhost:3000`, `/chat`, `/profile`)
 - Lint / format / typecheck: `uv run ruff check .`, `uv run ruff format --check .`, `uv run pyright`, `cd web && npm run lint && npx tsc --noEmit && npm run build`
-- Tests: `uv run pytest -v` (227 passed)
+- Tests: `uv run pytest -v` (230 passed)
 - Dataset report (P01): `uv run python -m backend.app.services.dataset_report`
 
 ## Deployed
@@ -73,6 +74,7 @@ Location: `data/twiggy_genie_v1/`. 120 restaurants (`R001`–`R120`, 20/city, 8 
 | P15 | Pure-ASGI `SecurityMiddleware` (128 KB limit, `nosniff`/`DENY`/`Referrer-Policy`), strict CORS + allowlists, `max_length`/path bounds across MCP+REST, `Settings.__repr__` + `redact_secrets()`, generic 500 handler (`docs/security_audit.md`) | Avoids `BaseHTTPMiddleware` streaming pitfalls on `/mcp`; eliminates oversized DoS, wildcard CORS, and key leakage |
 | P16 | Migration `216fd8286738` (`confirmations.idempotency_key` + `UniqueConstraint`), safe retry (`Idempotency-Key`/`idempotency_key` -> `200` + `X-Idempotent-Replay: true`), SQLite WAL + lock retry + empty-cart re-check under concurrency | Single-use without key vs safe retry with key; passes 20-thread concurrency storm cleanly |
 | P17 | Canonical `build_error_payload` across REST+MCP, `RequestContextMiddleware` (`X-Request-Id` + JSON logs with `redact_secrets`), `selectinload` + batched `Restaurant` in `list_orders`, `db/schema_diagram.py` -> `docs/schema.md` | Unified error contract, O(1) queries on orders/restaurants, request tracing, synced 13-table ER diagram |
+| P18 | Disambiguated 8 tool descriptions (`search_restaurants`/`get_menu`, `preview`/`place`, `track`/`cancel`), checked-in `mcp_contract_snapshot.json`, `mcp/contract.py` Draft 2020-12 `outputSchema` validator + `2025-03-26`/`2025-06-18`/`2025-11-25` runner (`--base-url`) | Catches accidental MCP schema drift, verifies old & current clients over HTTP, works identically locally & against deployed URLs |
 
 ## Known issues and open questions
 - **Action needed from user**: create public GitHub repo + Neon + Render + Vercel (`docs/deploy.md`) for live public URL check (P07).
@@ -84,7 +86,8 @@ Location: `data/twiggy_genie_v1/`. 120 restaurants (`R001`–`R120`, 20/city, 8 
 |---|---|---|---|---|---|---|---|
 
 ## Session log (newest first)
-- P17 | done | Data model & error review (FK/constraint/rollback tests, O(1) eager loading in `list_orders`, unified `{code,message,request_id}` across REST+MCP, `X-Request-Id` + structured JSON logs, `docs/schema.md` 13-table ER diagram), 227 tests green, live probe verified | - | pending commit
+- P18 | partial (local suite done; deployed URL check awaiting user Render+Neon deploy) | Snapshot `mcp_contract_snapshot.json`, `2025-03-26`/`2025-06-18`/`2025-11-25` clients, Draft 2020-12 `outputSchema` check across all 8 tools, disambiguated tool descriptions + LangChain binding check; 230 tests green, live HTTP probe verified | Public deploy | pending commit
+- P17 | done | Data model & error review (FK/constraint/rollback tests, O(1) eager loading in `list_orders`, unified `{code,message,request_id}` across REST+MCP, `X-Request-Id` + structured JSON logs, `docs/schema.md` 13-table ER diagram), 227 tests green, live probe verified | - | ac34102
 - P16 | done | Confirmation hardening (`216fd8286738` migration, idempotency_key safe retry, all rejection codes, 20-thread concurrency 1 placed / 19 CONFIRMATION_USED & 20/20 shared-key replay), 221 tests green, live probe verified | - | 5b8a092
 - P15 | done | Security/isolation audit (`docs/security_audit.md`), 6 fixes (MCP+REST bounds, 128 KB ASGI cap, CORS, secret redaction, headers), `pip-audit` & `npm audit` (0 vulns), 218 tests green, live IDOR/413 probe verified | - | 7bb9fea
 - P14 | done | Profile onboarding/edit + preview invalidation on safety change, show-once revocable MCP tokens + client configs + `/profile` UI; 214 tests green, web build green, live probe verified | - | 312271b

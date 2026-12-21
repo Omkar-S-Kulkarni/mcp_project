@@ -1,0 +1,1908 @@
+{
+  "schema_version": 1,
+  "tool_count": 8,
+  "tools": [
+    {
+      "name": "add_to_cart",
+      "description": "Add a safe dish_id (discovered via search_restaurants or get_menu) and quantity to the user's cart. Server-side checks enforce diet, allergens, open hours, and the one-restaurant-per-cart rule (cross-restaurant adds fail with CART_RESTAURANT_CONFLICT instead of wiping the cart).",
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      },
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "dish_id": {
+            "description": "Dish id such as D0001",
+            "maxLength": 16,
+            "minLength": 1,
+            "type": "string"
+          },
+          "quantity": {
+            "default": 1,
+            "description": "Quantity to add",
+            "maximum": 50,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "dish_id"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "properties": {
+          "restaurant_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "restaurant_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "items": {
+            "items": {
+              "properties": {
+                "dish_id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "veg_type": {
+                  "type": "string"
+                },
+                "jain_friendly": {
+                  "type": "boolean"
+                },
+                "quantity": {
+                  "type": "integer"
+                },
+                "unit_price_paise": {
+                  "type": "integer"
+                },
+                "line_total_paise": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "dish_id",
+                "name",
+                "veg_type",
+                "jain_friendly",
+                "quantity",
+                "unit_price_paise",
+                "line_total_paise"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "item_count": {
+            "type": "integer"
+          },
+          "subtotal_paise": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "restaurant_id",
+          "restaurant_name",
+          "items",
+          "item_count",
+          "subtotal_paise"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "name": "cancel_order",
+      "description": "Destructively cancel an order_id belonging to the authenticated user. Allowed ONLY while order status is PLACED or ACCEPTED (later states fail with CANNOT_CANCEL); repeating on an already-cancelled order is idempotent. Do not use for status checks (use track_order).",
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": false
+      },
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "order_id": {
+            "description": "Order id returned by place_order",
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "maxLength": 250,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Optional cancellation reason"
+          }
+        },
+        "required": [
+          "order_id"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "properties": {
+          "order_id": {
+            "type": "string"
+          },
+          "confirmation_id": {
+            "type": "string"
+          },
+          "restaurant_id": {
+            "type": "string"
+          },
+          "restaurant_name": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "delivery_address": {
+            "type": "string"
+          },
+          "subtotal_paise": {
+            "type": "integer"
+          },
+          "delivery_fee_paise": {
+            "type": "integer"
+          },
+          "total_paise": {
+            "type": "integer"
+          },
+          "eta_minutes": {
+            "type": "integer"
+          },
+          "remaining_eta_minutes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "eta_breakdown": {
+            "anyOf": [
+              {
+                "properties": {
+                  "eta_minutes": {
+                    "type": "integer"
+                  },
+                  "prep_minutes": {
+                    "type": "integer"
+                  },
+                  "distance_km": {
+                    "anyOf": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null
+                  },
+                  "minutes_per_km": {
+                    "type": "number"
+                  },
+                  "travel_minutes": {
+                    "type": "integer"
+                  },
+                  "location_source": {
+                    "enum": [
+                      "request_coords",
+                      "profile_coords",
+                      "city_center",
+                      "fallback"
+                    ],
+                    "type": "string"
+                  },
+                  "location_label": {
+                    "type": "string"
+                  },
+                  "summary": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "eta_minutes",
+                  "prep_minutes",
+                  "minutes_per_km",
+                  "travel_minutes",
+                  "location_source",
+                  "location_label",
+                  "summary"
+                ],
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "high_value_confirmed": {
+            "type": "boolean"
+          },
+          "idempotent_replay": {
+            "default": false,
+            "type": "boolean"
+          },
+          "placed_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "cancelled_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "items": {
+            "items": {
+              "properties": {
+                "dish_id": {
+                  "type": "string"
+                },
+                "dish_name": {
+                  "type": "string"
+                },
+                "quantity": {
+                  "type": "integer"
+                },
+                "unit_price_paise": {
+                  "type": "integer"
+                },
+                "line_total_paise": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "dish_id",
+                "dish_name",
+                "quantity",
+                "unit_price_paise",
+                "line_total_paise"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "events": {
+            "items": {
+              "properties": {
+                "status": {
+                  "type": "string"
+                },
+                "note": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "occurred_at": {
+                  "format": "date-time",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "status",
+                "note",
+                "occurred_at"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "order_id",
+          "confirmation_id",
+          "restaurant_id",
+          "restaurant_name",
+          "status",
+          "delivery_address",
+          "subtotal_paise",
+          "delivery_fee_paise",
+          "total_paise",
+          "eta_minutes",
+          "high_value_confirmed",
+          "placed_at",
+          "updated_at",
+          "cancelled_at",
+          "items",
+          "events"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "name": "get_menu",
+      "description": "Fetch one specific restaurant's menu (using a known restaurant_id such as R001) filtered by the user's diet and allergens. Supports dish keyword, max price (rupees), and pagination. Never guess a restaurant_id; call search_restaurants first.",
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "restaurant_id": {
+            "description": "Restaurant id such as R001",
+            "maxLength": 16,
+            "minLength": 1,
+            "type": "string"
+          },
+          "query": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Optional dish name keyword"
+          },
+          "max_price_rupees": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0,
+                "maximum": 100000,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Optional max price in rupees"
+          },
+          "limit": {
+            "default": 8,
+            "description": "Page size (default 8)",
+            "maximum": 25,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "offset": {
+            "default": 0,
+            "description": "Pagination offset",
+            "maximum": 10000,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "restaurant_id"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "properties": {
+          "restaurant_id": {
+            "type": "string"
+          },
+          "restaurant_name": {
+            "type": "string"
+          },
+          "city": {
+            "type": "string"
+          },
+          "cuisine": {
+            "type": "string"
+          },
+          "is_open": {
+            "type": "boolean"
+          },
+          "is_open_now": {
+            "default": true,
+            "type": "boolean"
+          },
+          "open_status_reason": {
+            "default": "",
+            "type": "string"
+          },
+          "open_hours": {
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "restaurant_id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "veg_type": {
+                  "type": "string"
+                },
+                "jain_friendly": {
+                  "type": "boolean"
+                },
+                "spice_level": {
+                  "type": "integer"
+                },
+                "allergens": {
+                  "anyOf": [
+                    {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "price_paise": {
+                  "type": "integer"
+                },
+                "prep_minutes": {
+                  "type": "integer"
+                },
+                "rating": {
+                  "type": "number"
+                },
+                "safe": {
+                  "type": "boolean"
+                },
+                "violations": {
+                  "items": {
+                    "properties": {
+                      "code": {
+                        "type": "string"
+                      },
+                      "reason": {
+                        "type": "string"
+                      },
+                      "detail": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "code",
+                      "reason",
+                      "detail"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "id",
+                "restaurant_id",
+                "name",
+                "veg_type",
+                "jain_friendly",
+                "spice_level",
+                "allergens",
+                "price_paise",
+                "prep_minutes",
+                "rating",
+                "safe",
+                "violations"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "total_dishes": {
+            "type": "integer"
+          },
+          "excluded_count": {
+            "type": "integer"
+          },
+          "excluded": {
+            "items": {
+              "properties": {
+                "dish_id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "violations": {
+                  "items": {
+                    "properties": {
+                      "code": {
+                        "type": "string"
+                      },
+                      "reason": {
+                        "type": "string"
+                      },
+                      "detail": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "code",
+                      "reason",
+                      "detail"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "dish_id",
+                "name",
+                "violations"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "restaurant_id",
+          "restaurant_name",
+          "city",
+          "cuisine",
+          "is_open",
+          "open_hours",
+          "items",
+          "total_dishes",
+          "excluded_count",
+          "excluded"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "name": "place_order",
+      "description": "Finalize and place an order using an unexpired confirmation_id from preview_order. CRITICAL: show preview_order to the user and get explicit YES before calling this tool. Orders over Rs 2,000 require confirm_high_value=true after a second explicit yes.",
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": false
+      },
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "confirmation_id": {
+            "description": "Unexpired confirmation_id from preview_order",
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          },
+          "confirm_high_value": {
+            "default": false,
+            "description": "Set true ONLY after explicit second yes for orders > Rs 2,000",
+            "type": "boolean"
+          },
+          "delivery_address": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Must match preview_order address if provided"
+          },
+          "idempotency_key": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Optional retry key; repeating the same confirmation+key returns the same order"
+          }
+        },
+        "required": [
+          "confirmation_id"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "properties": {
+          "order_id": {
+            "type": "string"
+          },
+          "confirmation_id": {
+            "type": "string"
+          },
+          "restaurant_id": {
+            "type": "string"
+          },
+          "restaurant_name": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "delivery_address": {
+            "type": "string"
+          },
+          "subtotal_paise": {
+            "type": "integer"
+          },
+          "delivery_fee_paise": {
+            "type": "integer"
+          },
+          "total_paise": {
+            "type": "integer"
+          },
+          "eta_minutes": {
+            "type": "integer"
+          },
+          "remaining_eta_minutes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "eta_breakdown": {
+            "anyOf": [
+              {
+                "properties": {
+                  "eta_minutes": {
+                    "type": "integer"
+                  },
+                  "prep_minutes": {
+                    "type": "integer"
+                  },
+                  "distance_km": {
+                    "anyOf": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null
+                  },
+                  "minutes_per_km": {
+                    "type": "number"
+                  },
+                  "travel_minutes": {
+                    "type": "integer"
+                  },
+                  "location_source": {
+                    "enum": [
+                      "request_coords",
+                      "profile_coords",
+                      "city_center",
+                      "fallback"
+                    ],
+                    "type": "string"
+                  },
+                  "location_label": {
+                    "type": "string"
+                  },
+                  "summary": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "eta_minutes",
+                  "prep_minutes",
+                  "minutes_per_km",
+                  "travel_minutes",
+                  "location_source",
+                  "location_label",
+                  "summary"
+                ],
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "high_value_confirmed": {
+            "type": "boolean"
+          },
+          "idempotent_replay": {
+            "default": false,
+            "type": "boolean"
+          },
+          "placed_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "cancelled_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "items": {
+            "items": {
+              "properties": {
+                "dish_id": {
+                  "type": "string"
+                },
+                "dish_name": {
+                  "type": "string"
+                },
+                "quantity": {
+                  "type": "integer"
+                },
+                "unit_price_paise": {
+                  "type": "integer"
+                },
+                "line_total_paise": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "dish_id",
+                "dish_name",
+                "quantity",
+                "unit_price_paise",
+                "line_total_paise"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "events": {
+            "items": {
+              "properties": {
+                "status": {
+                  "type": "string"
+                },
+                "note": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "occurred_at": {
+                  "format": "date-time",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "status",
+                "note",
+                "occurred_at"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "order_id",
+          "confirmation_id",
+          "restaurant_id",
+          "restaurant_name",
+          "status",
+          "delivery_address",
+          "subtotal_paise",
+          "delivery_fee_paise",
+          "total_paise",
+          "eta_minutes",
+          "high_value_confirmed",
+          "placed_at",
+          "updated_at",
+          "cancelled_at",
+          "items",
+          "events"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "name": "preview_order",
+      "description": "Compute an authoritative quote and 5-minute confirmation_id for the current cart (totals, delivery fee, ETA breakdown, safety_receipt) without placing the order. Always call before place_order, show the preview to the user, and wait for explicit YES.",
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      },
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "delivery_address": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Optional delivery address override"
+          },
+          "max_budget_rupees": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0,
+                "maximum": 1000000,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Optional hard budget limit stated in the user request (rupees)"
+          }
+        },
+        "type": "object"
+      },
+      "outputSchema": {
+        "properties": {
+          "confirmation_id": {
+            "type": "string"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "restaurant_id": {
+            "type": "string"
+          },
+          "restaurant_name": {
+            "type": "string"
+          },
+          "delivery_address": {
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "properties": {
+                "dish_id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "quantity": {
+                  "type": "integer"
+                },
+                "unit_price_paise": {
+                  "type": "integer"
+                },
+                "line_total_paise": {
+                  "type": "integer"
+                },
+                "prep_minutes": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "dish_id",
+                "name",
+                "quantity",
+                "unit_price_paise",
+                "line_total_paise",
+                "prep_minutes"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "item_count": {
+            "type": "integer"
+          },
+          "subtotal_paise": {
+            "type": "integer"
+          },
+          "delivery_fee_paise": {
+            "type": "integer"
+          },
+          "total_paise": {
+            "type": "integer"
+          },
+          "eta_minutes": {
+            "type": "integer"
+          },
+          "eta_breakdown": {
+            "anyOf": [
+              {
+                "properties": {
+                  "eta_minutes": {
+                    "type": "integer"
+                  },
+                  "prep_minutes": {
+                    "type": "integer"
+                  },
+                  "distance_km": {
+                    "anyOf": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null
+                  },
+                  "minutes_per_km": {
+                    "type": "number"
+                  },
+                  "travel_minutes": {
+                    "type": "integer"
+                  },
+                  "location_source": {
+                    "enum": [
+                      "request_coords",
+                      "profile_coords",
+                      "city_center",
+                      "fallback"
+                    ],
+                    "type": "string"
+                  },
+                  "location_label": {
+                    "type": "string"
+                  },
+                  "summary": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "eta_minutes",
+                  "prep_minutes",
+                  "minutes_per_km",
+                  "travel_minutes",
+                  "location_source",
+                  "location_label",
+                  "summary"
+                ],
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "requires_high_value_confirm": {
+            "type": "boolean"
+          },
+          "exceeds_default_budget": {
+            "type": "boolean"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "safety_receipt": {
+            "properties": {
+              "diet_checked": {
+                "type": "string"
+              },
+              "allergens_checked": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "all_passed": {
+                "type": "boolean"
+              },
+              "checks_passed": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "excluded": {
+                "items": {
+                  "properties": {
+                    "dish_id": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "violations": {
+                      "items": {
+                        "properties": {
+                          "code": {
+                            "type": "string"
+                          },
+                          "reason": {
+                            "type": "string"
+                          },
+                          "detail": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "code",
+                          "reason",
+                          "detail"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "dish_id",
+                    "name",
+                    "violations"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "diet_checked",
+              "allergens_checked",
+              "all_passed",
+              "checks_passed",
+              "excluded"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "confirmation_id",
+          "expires_at",
+          "restaurant_id",
+          "restaurant_name",
+          "delivery_address",
+          "items",
+          "item_count",
+          "subtotal_paise",
+          "delivery_fee_paise",
+          "total_paise",
+          "eta_minutes",
+          "requires_high_value_confirm",
+          "exceeds_default_budget",
+          "warnings",
+          "safety_receipt"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "name": "search_restaurants",
+      "description": "Discover open Twiggy restaurants and matching safe dishes (defaults to the user's profile city). Use this FIRST when looking up food by city, cuisine, dish keyword (e.g. 'veg biryani'), min/max price (rupees), rating, spice level (0-5), or max ETA (minutes). Returns up to 3 matching safe dishes inline with prices, ETA breakdown, and rank_reason so one call usually suffices; prefer get_menu only for a specific known restaurant_id.",
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "query": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Optional restaurant name/cuisine keyword"
+          },
+          "city": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "City name; defaults to user's profile city"
+          },
+          "cuisine": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Optional exact cuisine filter"
+          },
+          "diet": {
+            "anyOf": [
+              {
+                "enum": [
+                  "veg",
+                  "jain",
+                  "eggetarian",
+                  "nonveg"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Optional diet filter (tighten-only vs authenticated profile diet)"
+          },
+          "dish_query": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Optional dish name keyword (e.g. 'veg biryani', 'dosa')"
+          },
+          "min_price_rupees": {
+            "anyOf": [
+              {
+                "maximum": 100000,
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Optional min safe dish price in rupees"
+          },
+          "max_price_rupees": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0,
+                "maximum": 100000,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Optional max safe dish price in rupees"
+          },
+          "min_rating": {
+            "anyOf": [
+              {
+                "maximum": 5.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Optional minimum restaurant rating"
+          },
+          "min_spice": {
+            "anyOf": [
+              {
+                "maximum": 5,
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Optional minimum dish spice level (0-5)"
+          },
+          "max_spice": {
+            "anyOf": [
+              {
+                "maximum": 5,
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Optional maximum dish spice level (0-5)"
+          },
+          "max_eta_minutes": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0,
+                "maximum": 240,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Optional maximum estimated ETA in minutes"
+          },
+          "limit": {
+            "default": 8,
+            "description": "Page size (default 8)",
+            "maximum": 20,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "offset": {
+            "default": 0,
+            "description": "Pagination offset",
+            "maximum": 10000,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "outputSchema": {
+        "properties": {
+          "items": {
+            "items": {
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "city": {
+                  "type": "string"
+                },
+                "cuisine": {
+                  "type": "string"
+                },
+                "rating": {
+                  "type": "number"
+                },
+                "is_open": {
+                  "type": "boolean"
+                },
+                "is_open_now": {
+                  "default": true,
+                  "type": "boolean"
+                },
+                "open_status_reason": {
+                  "default": "",
+                  "type": "string"
+                },
+                "open_hours": {
+                  "type": "string"
+                },
+                "price_band": {
+                  "type": "integer"
+                },
+                "estimated_eta_minutes": {
+                  "anyOf": [
+                    {
+                      "type": "integer"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null
+                },
+                "eta_breakdown": {
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "eta_minutes": {
+                          "type": "integer"
+                        },
+                        "prep_minutes": {
+                          "type": "integer"
+                        },
+                        "distance_km": {
+                          "anyOf": [
+                            {
+                              "type": "number"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "default": null
+                        },
+                        "minutes_per_km": {
+                          "type": "number"
+                        },
+                        "travel_minutes": {
+                          "type": "integer"
+                        },
+                        "location_source": {
+                          "enum": [
+                            "request_coords",
+                            "profile_coords",
+                            "city_center",
+                            "fallback"
+                          ],
+                          "type": "string"
+                        },
+                        "location_label": {
+                          "type": "string"
+                        },
+                        "summary": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "eta_minutes",
+                        "prep_minutes",
+                        "minutes_per_km",
+                        "travel_minutes",
+                        "location_source",
+                        "location_label",
+                        "summary"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null
+                },
+                "matching_safe_dishes": {
+                  "default": 0,
+                  "type": "integer"
+                },
+                "min_matching_price_paise": {
+                  "anyOf": [
+                    {
+                      "type": "integer"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null
+                },
+                "rank_score": {
+                  "default": 0.0,
+                  "type": "number"
+                },
+                "rank_reason": {
+                  "default": "",
+                  "type": "string"
+                },
+                "matching_dishes": {
+                  "items": {
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      },
+                      "name": {
+                        "type": "string"
+                      },
+                      "veg_type": {
+                        "type": "string"
+                      },
+                      "jain_friendly": {
+                        "type": "boolean"
+                      },
+                      "spice_level": {
+                        "type": "integer"
+                      },
+                      "price_paise": {
+                        "type": "integer"
+                      },
+                      "prep_minutes": {
+                        "type": "integer"
+                      },
+                      "eta_minutes": {
+                        "anyOf": [
+                          {
+                            "type": "integer"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ],
+                        "default": null
+                      },
+                      "rating": {
+                        "type": "number"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "name",
+                      "veg_type",
+                      "jain_friendly",
+                      "spice_level",
+                      "price_paise",
+                      "prep_minutes",
+                      "rating"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "city",
+                "cuisine",
+                "rating",
+                "is_open",
+                "open_hours",
+                "price_band"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "total": {
+            "type": "integer"
+          },
+          "limit": {
+            "type": "integer"
+          },
+          "offset": {
+            "type": "integer"
+          },
+          "has_more": {
+            "default": false,
+            "type": "boolean"
+          },
+          "city_filter": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "location_used": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "limit",
+          "offset"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "name": "track_order",
+      "description": "Check status, event history, and remaining ETA in minutes for an order_id returned by place_order. Advances simulated lifecycle by elapsed time (PLACED -> ACCEPTED -> PREPARING -> OUT_FOR_DELIVERY -> DELIVERED). Use track_order for status lookups; use cancel_order only to cancel.",
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "order_id": {
+            "description": "Order id returned by place_order",
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "order_id"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "properties": {
+          "order_id": {
+            "type": "string"
+          },
+          "confirmation_id": {
+            "type": "string"
+          },
+          "restaurant_id": {
+            "type": "string"
+          },
+          "restaurant_name": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "delivery_address": {
+            "type": "string"
+          },
+          "subtotal_paise": {
+            "type": "integer"
+          },
+          "delivery_fee_paise": {
+            "type": "integer"
+          },
+          "total_paise": {
+            "type": "integer"
+          },
+          "eta_minutes": {
+            "type": "integer"
+          },
+          "remaining_eta_minutes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "eta_breakdown": {
+            "anyOf": [
+              {
+                "properties": {
+                  "eta_minutes": {
+                    "type": "integer"
+                  },
+                  "prep_minutes": {
+                    "type": "integer"
+                  },
+                  "distance_km": {
+                    "anyOf": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null
+                  },
+                  "minutes_per_km": {
+                    "type": "number"
+                  },
+                  "travel_minutes": {
+                    "type": "integer"
+                  },
+                  "location_source": {
+                    "enum": [
+                      "request_coords",
+                      "profile_coords",
+                      "city_center",
+                      "fallback"
+                    ],
+                    "type": "string"
+                  },
+                  "location_label": {
+                    "type": "string"
+                  },
+                  "summary": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "eta_minutes",
+                  "prep_minutes",
+                  "minutes_per_km",
+                  "travel_minutes",
+                  "location_source",
+                  "location_label",
+                  "summary"
+                ],
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "high_value_confirmed": {
+            "type": "boolean"
+          },
+          "idempotent_replay": {
+            "default": false,
+            "type": "boolean"
+          },
+          "placed_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "cancelled_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "items": {
+            "items": {
+              "properties": {
+                "dish_id": {
+                  "type": "string"
+                },
+                "dish_name": {
+                  "type": "string"
+                },
+                "quantity": {
+                  "type": "integer"
+                },
+                "unit_price_paise": {
+                  "type": "integer"
+                },
+                "line_total_paise": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "dish_id",
+                "dish_name",
+                "quantity",
+                "unit_price_paise",
+                "line_total_paise"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "events": {
+            "items": {
+              "properties": {
+                "status": {
+                  "type": "string"
+                },
+                "note": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "occurred_at": {
+                  "format": "date-time",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "status",
+                "note",
+                "occurred_at"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "order_id",
+          "confirmation_id",
+          "restaurant_id",
+          "restaurant_name",
+          "status",
+          "delivery_address",
+          "subtotal_paise",
+          "delivery_fee_paise",
+          "total_paise",
+          "eta_minutes",
+          "high_value_confirmed",
+          "placed_at",
+          "updated_at",
+          "cancelled_at",
+          "items",
+          "events"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "name": "view_cart",
+      "description": "Read-only check of the authenticated user's current server-side cart items, restaurant, and subtotal before adding more dishes or calling preview_order.",
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {},
+        "type": "object"
+      },
+      "outputSchema": {
+        "properties": {
+          "restaurant_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "restaurant_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "items": {
+            "items": {
+              "properties": {
+                "dish_id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "veg_type": {
+                  "type": "string"
+                },
+                "jain_friendly": {
+                  "type": "boolean"
+                },
+                "quantity": {
+                  "type": "integer"
+                },
+                "unit_price_paise": {
+                  "type": "integer"
+                },
+                "line_total_paise": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "dish_id",
+                "name",
+                "veg_type",
+                "jain_friendly",
+                "quantity",
+                "unit_price_paise",
+                "line_total_paise"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "item_count": {
+            "type": "integer"
+          },
+          "subtotal_paise": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "restaurant_id",
+          "restaurant_name",
+          "items",
+          "item_count",
+          "subtotal_paise"
+        ],
+        "type": "object"
+      }
+    }
+  ]
+}
