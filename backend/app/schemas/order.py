@@ -11,6 +11,7 @@ from backend.app.schemas.menu import ExcludedDishOut
 
 class OrderPreviewRequest(BaseModel):
     delivery_address: str | None = Field(default=None, max_length=500)
+    max_budget_rupees: int | None = Field(default=None, gt=0, le=1_000_000)
 
 
 class PreviewLineItemOut(BaseModel):

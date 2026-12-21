@@ -46,7 +46,13 @@ def preview(
     db: Annotated[Session, Depends(get_db)],
     clock: Annotated[Callable[[], datetime], Depends(get_clock)],
 ) -> OrderPreviewOut:
-    return preview_order(db, user, delivery_address=body.delivery_address, now=clock())
+    return preview_order(
+        db,
+        user,
+        delivery_address=body.delivery_address,
+        request_budget_paise=body.max_budget_rupees * 100 if body.max_budget_rupees else None,
+        now=clock(),
+    )
 
 
 @router.post("", response_model=OrderOut, status_code=status.HTTP_201_CREATED)

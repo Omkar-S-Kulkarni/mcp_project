@@ -70,7 +70,40 @@ def _build_cart_out(session: Session, cart: Cart | None) -> CartOut:
     )
 
 
-def _assert_dish_safe(dish: Dish, user: AuthenticatedUser) -> None:
+def _safe_alternatives(
+    session: Session, restaurant_id: str, exclude_dish_id: str, user: AuthenticatedUser
+) -> list[dict[str, object]]:
+    candidates = session.scalars(
+        select(Dish)
+        .where(Dish.restaurant_id == restaurant_id, Dish.id != exclude_dish_id)
+        .order_by(Dish.rating.desc(), Dish.price_paise.asc())
+    ).all()
+    alts: list[dict[str, object]] = []
+    for cand in candidates:
+        res = check_dish(
+            DishSafetyInput(
+                id=cand.id,
+                name=cand.name,
+                veg_type=cand.veg_type,
+                jain_friendly=cand.jain_friendly,
+                allergens=cand.allergens,
+            ),
+            user.constraints,
+        )
+        if res.ok:
+            alts.append(
+                {
+                    "dish_id": cand.id,
+                    "name": cand.name,
+                    "price_paise": cand.price_paise,
+                }
+            )
+        if len(alts) >= 3:
+            break
+    return alts
+
+
+def _assert_dish_safe(session: Session, dish: Dish, user: AuthenticatedUser) -> None:
     safety = check_dish(
         DishSafetyInput(
             id=dish.id,
@@ -83,17 +116,23 @@ def _assert_dish_safe(dish: Dish, user: AuthenticatedUser) -> None:
     )
     if not safety.ok:
         first = safety.violations[0]
+        alternatives = _safe_alternatives(session, dish.restaurant_id, dish.id, user)
         raise AppError(
             code=first.code,
             message=first.detail,
             status_code=400,
-            fix_hint="Pick a safe alternative from the restaurant menu.",
+            fix_hint=(
+                f"Pick a safe alternative such as '{alternatives[0]['name']}' ({alternatives[0]['dish_id']})."
+                if alternatives
+                else "Pick a safe alternative from another open restaurant."
+            ),
             details={
                 "dish_id": dish.id,
                 "violations": [
                     {"code": v.code, "reason": v.reason, "detail": v.detail}
                     for v in safety.violations
                 ],
+                "safe_alternatives": alternatives,
             },
         )
 
@@ -136,7 +175,7 @@ def add_to_cart(
             details={"restaurant_id": restaurant.id},
         )
 
-    _assert_dish_safe(dish, user)
+    _assert_dish_safe(session, dish, user)
 
     cart = _get_or_create_cart(session, user.user_id)
     if cart.restaurant_id is not None and cart.restaurant_id != dish.restaurant_id and cart.items:
@@ -211,7 +250,7 @@ def update_cart_item(
             raise AppError(
                 code="NOT_FOUND", message=f"Dish '{dish_id}' not found.", status_code=404
             )
-        _assert_dish_safe(dish, user)
+        _assert_dish_safe(session, dish, user)
         existing.quantity = quantity
         existing.unit_price_paise = dish.price_paise
 

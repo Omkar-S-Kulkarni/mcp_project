@@ -369,12 +369,21 @@ def preview_order(
     delivery_address: Annotated[
         str | None, Field(description="Optional delivery address override")
     ] = None,
+    max_budget_rupees: Annotated[
+        int | None,
+        Field(gt=0, description="Optional hard budget limit stated in the user request (rupees)"),
+    ] = None,
 ) -> OrderPreviewOut:
     user = _require_user()
     session = get_session_factory()()
     try:
         try:
-            return svc_preview_order(session, user, delivery_address=delivery_address)
+            return svc_preview_order(
+                session,
+                user,
+                delivery_address=delivery_address,
+                request_budget_paise=max_budget_rupees * 100 if max_budget_rupees else None,
+            )
         except AppError as exc:
             _raise_tool_error(exc)
             raise

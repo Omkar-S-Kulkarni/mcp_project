@@ -19,7 +19,7 @@ from backend.app.core.commerce import (
     simulated_order_events,
 )
 from backend.app.core.errors import AppError
-from backend.app.core.safety import DishSafetyInput, check_dish
+from backend.app.core.safety import DishSafetyInput, check_dish, evaluate_order_financials
 from backend.app.db.models import (
     Cart,
     Confirmation,
@@ -200,6 +200,7 @@ def preview_order(
     user: AuthenticatedUser,
     *,
     delivery_address: str | None = None,
+    request_budget_paise: int | None = None,
     now: datetime | None = None,
 ) -> OrderPreviewOut:
     """Compute authoritative totals, ETA, safety receipt, and store a 5-min confirmation id."""
@@ -264,18 +265,27 @@ def preview_order(
         delivery_fee_paise=delivery_fee,
     )
 
-    requires_high_value = total > settings.high_value_threshold_paise
-    exceeds_budget = total > user.default_budget_paise
-    warnings: list[str] = []
-    if exceeds_budget:
-        warnings.append(
-            f"Order total ₹{total / 100:.2f} exceeds your default budget of ₹{user.default_budget_paise / 100:.2f}."
+    financials = evaluate_order_financials(
+        total,
+        default_budget_paise=user.default_budget_paise,
+        request_budget_paise=request_budget_paise,
+        high_value_threshold_paise=settings.high_value_threshold_paise,
+    )
+    if not financials.ok:
+        first_v = financials.violations[0]
+        raise AppError(
+            code=first_v.code,
+            message=first_v.detail,
+            status_code=400,
+            fix_hint="Remove or swap items to stay within your stated budget.",
+            details={
+                "total_paise": total,
+                "request_budget_paise": request_budget_paise,
+            },
         )
-    if requires_high_value:
-        threshold_rs = settings.high_value_threshold_paise / 100
-        warnings.append(
-            f"High-value order (over ₹{threshold_rs:.0f}): placing this order requires confirm_high_value=true."
-        )
+    requires_high_value = financials.requires_high_value_confirm
+    exceeds_budget = financials.exceeds_default_budget
+    warnings = list(financials.warnings)
 
     expires_at = current + timedelta(seconds=settings.confirmation_ttl_seconds)
     confirmation_id = secrets.token_urlsafe(24)
@@ -409,8 +419,13 @@ def place_order(
             fix_hint="Call preview_order again and confirm the updated total.",
         )
 
+    financials = evaluate_order_financials(
+        total,
+        default_budget_paise=user.default_budget_paise,
+        high_value_threshold_paise=settings.high_value_threshold_paise,
+    )
     requires_high_value = (
-        confirmation.requires_high_value_confirm or total > settings.high_value_threshold_paise
+        confirmation.requires_high_value_confirm or financials.requires_high_value_confirm
     )
     if requires_high_value and not confirm_high_value:
         threshold_rs = settings.high_value_threshold_paise / 100
