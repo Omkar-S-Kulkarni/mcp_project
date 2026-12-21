@@ -7,6 +7,7 @@ from datetime import UTC, datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, status
+from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from backend.app.api.auth import get_current_user
@@ -19,11 +20,17 @@ from backend.app.schemas.order import (
 )
 from backend.app.services.auth import AuthenticatedUser
 from backend.app.services.orders import (
+    cancel_order,
     get_order_status,
     list_orders,
     place_order,
     preview_order,
 )
+
+
+class CancelOrderRequest(BaseModel):
+    reason: str | None = Field(default=None, max_length=250)
+
 
 router = APIRouter(prefix="/orders", tags=["orders"])
 
@@ -63,8 +70,9 @@ def place(
 def get_all_orders(
     user: Annotated[AuthenticatedUser, Depends(get_current_user)],
     db: Annotated[Session, Depends(get_db)],
+    clock: Annotated[Callable[[], datetime], Depends(get_clock)],
 ) -> list[OrderOut]:
-    return list_orders(db, user)
+    return list_orders(db, user, now=clock())
 
 
 @router.get("/{order_id}", response_model=OrderOut)
@@ -72,5 +80,17 @@ def get_single_order(
     order_id: str,
     user: Annotated[AuthenticatedUser, Depends(get_current_user)],
     db: Annotated[Session, Depends(get_db)],
+    clock: Annotated[Callable[[], datetime], Depends(get_clock)],
 ) -> OrderOut:
-    return get_order_status(db, user, order_id)
+    return get_order_status(db, user, order_id, now=clock())
+
+
+@router.post("/{order_id}/cancel", response_model=OrderOut)
+def cancel_single_order(
+    order_id: str,
+    user: Annotated[AuthenticatedUser, Depends(get_current_user)],
+    db: Annotated[Session, Depends(get_db)],
+    clock: Annotated[Callable[[], datetime], Depends(get_clock)],
+    body: CancelOrderRequest | None = None,
+) -> OrderOut:
+    return cancel_order(db, user, order_id, reason=body.reason if body else None, now=clock())

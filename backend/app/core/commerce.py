@@ -6,8 +6,51 @@ import hashlib
 import json
 import math
 from collections.abc import Sequence
-from datetime import UTC, datetime, time
+from datetime import UTC, datetime, time, timedelta
 from zoneinfo import ZoneInfo
+
+ORDER_LIFECYCLE_STAGES: tuple[str, ...] = (
+    "PLACED",
+    "ACCEPTED",
+    "PREPARING",
+    "OUT_FOR_DELIVERY",
+    "DELIVERED",
+)
+CANCELLABLE_STATUSES: frozenset[str] = frozenset({"PLACED", "ACCEPTED"})
+DEFAULT_STAGE_OFFSETS_SECONDS: tuple[int, ...] = (0, 15, 45, 90, 150)
+
+
+def parse_stage_offsets(raw: str) -> tuple[int, ...]:
+    """Parse comma-separated non-negative elapsed seconds for the 5 lifecycle stages."""
+    parts = [p.strip() for p in raw.split(",") if p.strip()]
+    if len(parts) != len(ORDER_LIFECYCLE_STAGES):
+        return DEFAULT_STAGE_OFFSETS_SECONDS
+    try:
+        offsets = tuple(int(p) for p in parts)
+    except ValueError:
+        return DEFAULT_STAGE_OFFSETS_SECONDS
+    if any(val < 0 for val in offsets):
+        return DEFAULT_STAGE_OFFSETS_SECONDS
+    return offsets
+
+
+def simulated_order_events(
+    *,
+    placed_at: datetime,
+    now: datetime,
+    stage_offsets_seconds: Sequence[int] = DEFAULT_STAGE_OFFSETS_SECONDS,
+) -> list[tuple[str, datetime]]:
+    """Compute lifecycle stages reached by elapsed time since placed_at."""
+    start = placed_at if placed_at.tzinfo is not None else placed_at.replace(tzinfo=UTC)
+    current = now if now.tzinfo is not None else now.replace(tzinfo=UTC)
+    elapsed = max(0.0, (current - start).total_seconds())
+    reached: list[tuple[str, datetime]] = []
+    for stage, offset in zip(ORDER_LIFECYCLE_STAGES, stage_offsets_seconds, strict=True):
+        if elapsed >= offset:
+            reached.append((stage, start + timedelta(seconds=offset)))
+    if not reached:
+        reached.append(("PLACED", start))
+    return reached
 
 
 def haversine_km(lat1: float, lng1: float, lat2: float, lng2: float) -> float:

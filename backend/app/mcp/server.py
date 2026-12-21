@@ -1,4 +1,4 @@
-"""FastMCP server mounted at /mcp with per-user bearer auth (GUIDE §3, §9, §11)."""
+"""Hardened FastMCP server at /mcp with all 8 GUIDE §3 tools, schemas, annotations, and auth."""
 
 from __future__ import annotations
 
@@ -24,6 +24,8 @@ from backend.app.services.auth import AuthenticatedUser, resolve_user_from_token
 from backend.app.services.cart import add_to_cart as svc_add_to_cart
 from backend.app.services.cart import view_cart as svc_view_cart
 from backend.app.services.menu import get_menu as svc_get_menu
+from backend.app.services.orders import cancel_order as svc_cancel_order
+from backend.app.services.orders import get_order_status as svc_get_order_status
 from backend.app.services.orders import place_order as svc_place_order
 from backend.app.services.orders import preview_order as svc_preview_order
 
@@ -44,6 +46,8 @@ class RestaurantSummaryOut(BaseModel):
 class SearchRestaurantsToolOut(BaseModel):
     items: list[RestaurantSummaryOut]
     total: int
+    limit: int
+    offset: int
     city_filter: str | None = None
     note: str | None = None
 
@@ -123,10 +127,15 @@ mcp = FastMCP(
     name="search_restaurants",
     description=(
         "Search open Twiggy restaurants (defaults to the user's city). "
-        "Optionally filter by cuisine, dish keyword, and max dish price in rupees. "
+        "Supports cuisine, dish keyword, max price (rupees), rating filter, and pagination. "
         "Dish matches are checked against the user's diet and allergen constraints."
     ),
-    annotations=ToolAnnotations(readOnlyHint=True, destructiveHint=False),
+    annotations=ToolAnnotations(
+        readOnlyHint=True,
+        destructiveHint=False,
+        idempotentHint=True,
+        openWorldHint=False,
+    ),
 )
 def search_restaurants(
     query: Annotated[
@@ -142,7 +151,11 @@ def search_restaurants(
     max_price_rupees: Annotated[
         int | None, Field(gt=0, description="Optional max safe dish price in rupees")
     ] = None,
-    limit: Annotated[int, Field(ge=1, le=20)] = 8,
+    min_rating: Annotated[
+        float | None, Field(ge=0.0, le=5.0, description="Optional minimum restaurant rating")
+    ] = None,
+    limit: Annotated[int, Field(ge=1, le=20, description="Page size (default 8)")] = 8,
+    offset: Annotated[int, Field(ge=0, description="Pagination offset")] = 0,
 ) -> SearchRestaurantsToolOut:
     user = _require_user()
     effective_city = city.strip() if city and city.strip() else user.city
@@ -153,6 +166,8 @@ def search_restaurants(
             stmt = stmt.where(func.lower(Restaurant.city) == effective_city.lower())
         if cuisine and cuisine.strip():
             stmt = stmt.where(func.lower(Restaurant.cuisine) == cuisine.strip().lower())
+        if min_rating is not None:
+            stmt = stmt.where(Restaurant.rating >= min_rating)
         if query and query.strip():
             term = f"%{query.strip().lower()}%"
             stmt = stmt.where(
@@ -168,7 +183,6 @@ def search_restaurants(
         results: list[RestaurantSummaryOut] = []
         dish_term = dish_query.strip().lower() if dish_query and dish_query.strip() else None
         max_paise = max_price_rupees * 100 if max_price_rupees is not None else None
-        # Tokenize dish_query so "veg biryani" matches "Paneer Biryani" / "Veg Dum Biryani" safely.
         dish_tokens = [
             tok
             for tok in (dish_term.split() if dish_term else [])
@@ -225,9 +239,12 @@ def search_restaurants(
                 f"No open restaurants matched in {effective_city}. "
                 "Try loosening price/dish filters or searching another city."
             )
+        page = results[offset : offset + limit]
         return SearchRestaurantsToolOut(
-            items=results[:limit],
+            items=page,
             total=len(results),
+            limit=limit,
+            offset=offset,
             city_filter=effective_city,
             note=note,
         )
@@ -239,9 +256,14 @@ def search_restaurants(
     name="get_menu",
     description=(
         "Fetch a restaurant's menu filtered by the user's diet and allergens. "
-        "Optionally filter by dish keyword and maximum price in rupees."
+        "Supports dish keyword, max price (rupees), and pagination."
     ),
-    annotations=ToolAnnotations(readOnlyHint=True, destructiveHint=False),
+    annotations=ToolAnnotations(
+        readOnlyHint=True,
+        destructiveHint=False,
+        idempotentHint=True,
+        openWorldHint=False,
+    ),
 )
 def get_menu(
     restaurant_id: Annotated[str, Field(description="Restaurant id such as R001")],
@@ -249,7 +271,8 @@ def get_menu(
     max_price_rupees: Annotated[
         int | None, Field(gt=0, description="Optional max price in rupees")
     ] = None,
-    limit: Annotated[int, Field(ge=1, le=25)] = 10,
+    limit: Annotated[int, Field(ge=1, le=25, description="Page size (default 8)")] = 8,
+    offset: Annotated[int, Field(ge=0, description="Pagination offset")] = 0,
 ) -> MenuResponse:
     user = _require_user()
     session = get_session_factory()()
@@ -260,7 +283,7 @@ def get_menu(
             )
         except AppError as exc:
             _raise_tool_error(exc)
-            raise  # unreachable, satisfies type checker
+            raise
 
         items = menu.items
         if max_price_rupees is not None:
@@ -275,7 +298,7 @@ def get_menu(
             if tokens:
                 items = [d for d in items if all(tok in d.name.lower() for tok in tokens)]
 
-        return menu.model_copy(update={"items": items[:limit]})
+        return menu.model_copy(update={"items": items[offset : offset + limit]})
     finally:
         session.close()
 
@@ -286,11 +309,16 @@ def get_menu(
         "Add a safe dish to the user's cart. Enforces diet, allergens, open restaurant, "
         "and one-restaurant-per-cart rules server-side."
     ),
-    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False),
+    annotations=ToolAnnotations(
+        readOnlyHint=False,
+        destructiveHint=False,
+        idempotentHint=False,
+        openWorldHint=False,
+    ),
 )
 def add_to_cart(
     dish_id: Annotated[str, Field(description="Dish id such as D0001")],
-    quantity: Annotated[int, Field(ge=1, le=50)] = 1,
+    quantity: Annotated[int, Field(ge=1, le=50, description="Quantity to add")] = 1,
 ) -> CartOut:
     user = _require_user()
     session = get_session_factory()()
@@ -307,7 +335,12 @@ def add_to_cart(
 @mcp.tool(
     name="view_cart",
     description="View the authenticated user's current server-side cart.",
-    annotations=ToolAnnotations(readOnlyHint=True, destructiveHint=False),
+    annotations=ToolAnnotations(
+        readOnlyHint=True,
+        destructiveHint=False,
+        idempotentHint=True,
+        openWorldHint=False,
+    ),
 )
 def view_cart() -> CartOut:
     user = _require_user()
@@ -325,7 +358,12 @@ def view_cart() -> CartOut:
         "with authoritative totals, ETA, and safety receipt. Always show the preview "
         "to the user and wait for explicit confirmation before placing the order."
     ),
-    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False),
+    annotations=ToolAnnotations(
+        readOnlyHint=False,
+        destructiveHint=False,
+        idempotentHint=False,
+        openWorldHint=False,
+    ),
 )
 def preview_order(
     delivery_address: Annotated[
@@ -351,7 +389,12 @@ def preview_order(
         "CRITICAL: show the preview to the user and get an explicit YES before calling this tool. "
         "Orders over Rs 2,000 require confirm_high_value=true after a second explicit yes."
     ),
-    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True),
+    annotations=ToolAnnotations(
+        readOnlyHint=False,
+        destructiveHint=True,
+        idempotentHint=False,
+        openWorldHint=False,
+    ),
 )
 def place_order(
     confirmation_id: Annotated[
@@ -375,6 +418,63 @@ def place_order(
                 confirm_high_value=confirm_high_value,
                 delivery_address=delivery_address,
             )
+        except AppError as exc:
+            _raise_tool_error(exc)
+            raise
+    finally:
+        session.close()
+
+
+@mcp.tool(
+    name="track_order",
+    description=(
+        "Track an order belonging to the authenticated user. Advances simulated lifecycle "
+        "status based on elapsed time (PLACED -> ACCEPTED -> PREPARING -> OUT_FOR_DELIVERY -> DELIVERED)."
+    ),
+    annotations=ToolAnnotations(
+        readOnlyHint=False,
+        destructiveHint=False,
+        idempotentHint=True,
+        openWorldHint=False,
+    ),
+)
+def track_order(
+    order_id: Annotated[str, Field(description="Order id returned by place_order")],
+) -> OrderOut:
+    user = _require_user()
+    session = get_session_factory()()
+    try:
+        try:
+            return svc_get_order_status(session, user, order_id)
+        except AppError as exc:
+            _raise_tool_error(exc)
+            raise
+    finally:
+        session.close()
+
+
+@mcp.tool(
+    name="cancel_order",
+    description=(
+        "Cancel an order belonging to the authenticated user. "
+        "Allowed only when the order status is PLACED or ACCEPTED."
+    ),
+    annotations=ToolAnnotations(
+        readOnlyHint=False,
+        destructiveHint=True,
+        idempotentHint=False,
+        openWorldHint=False,
+    ),
+)
+def cancel_order(
+    order_id: Annotated[str, Field(description="Order id returned by place_order")],
+    reason: Annotated[str | None, Field(description="Optional cancellation reason")] = None,
+) -> OrderOut:
+    user = _require_user()
+    session = get_session_factory()()
+    try:
+        try:
+            return svc_cancel_order(session, user, order_id, reason=reason)
         except AppError as exc:
             _raise_tool_error(exc)
             raise

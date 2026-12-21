@@ -29,6 +29,7 @@ class Settings(BaseSettings):
     high_value_threshold_paise: int = 200_000
     delivery_fee_paise: int = 0
     confirmation_ttl_seconds: int = 300
+    order_stage_seconds: str = "0,15,45,90,150"
     token_pepper: str = ""
     eval_token_rate_limit: int = 120
     eval_token_rate_window_seconds: int = 60

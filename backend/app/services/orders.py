@@ -11,9 +11,12 @@ from sqlalchemy.orm import Session
 
 from backend.app.config import get_settings
 from backend.app.core.commerce import (
+    CANCELLABLE_STATUSES,
     compute_cart_hash,
     compute_eta_minutes,
     is_restaurant_open_now,
+    parse_stage_offsets,
+    simulated_order_events,
 )
 from backend.app.core.errors import AppError
 from backend.app.core.safety import DishSafetyInput, check_dish
@@ -506,14 +509,72 @@ def place_order(
     return _build_order_out(session, order)
 
 
-def list_orders(session: Session, user: AuthenticatedUser) -> list[OrderOut]:
+_STAGE_NOTES: dict[str, str] = {
+    "PLACED": "Order placed",
+    "ACCEPTED": "Restaurant accepted your order",
+    "PREPARING": "Kitchen is preparing your order",
+    "OUT_FOR_DELIVERY": "Courier picked up your order",
+    "DELIVERED": "Order delivered",
+}
+
+
+def _sync_order_lifecycle(session: Session, order: Order, now: datetime) -> None:
+    """Advance timestamp-based order status and persist any missing OrderEvent rows."""
+    if order.status == "CANCELLED":
+        return
+    offsets = parse_stage_offsets(get_settings().order_stage_seconds)
+    reached = simulated_order_events(
+        placed_at=_ensure_utc(order.placed_at),
+        now=_ensure_utc(now),
+        stage_offsets_seconds=offsets,
+    )
+    existing_statuses = {ev.status for ev in order.events}
+    changed = False
+    for stage, occurred_at in reached:
+        if stage not in existing_statuses:
+            ev = OrderEvent(
+                id=str(uuid4()),
+                order_id=order.id,
+                status=stage,
+                note=_STAGE_NOTES.get(stage, stage),
+                occurred_at=occurred_at,
+            )
+            session.add(ev)
+            order.events.append(ev)
+            changed = True
+    latest_stage, latest_time = reached[-1]
+    if order.status != latest_stage:
+        order.status = latest_stage
+        order.updated_at = latest_time
+        changed = True
+    if changed:
+        session.commit()
+        session.refresh(order)
+
+
+def list_orders(
+    session: Session,
+    user: AuthenticatedUser,
+    *,
+    now: datetime | None = None,
+) -> list[OrderOut]:
+    current = now if now is not None else datetime.now(UTC)
     orders = session.scalars(
         select(Order).where(Order.user_id == user.user_id).order_by(Order.placed_at.desc())
     ).all()
+    for order in orders:
+        _sync_order_lifecycle(session, order, current)
     return [_build_order_out(session, o) for o in orders]
 
 
-def get_order_status(session: Session, user: AuthenticatedUser, order_id: str) -> OrderOut:
+def get_order_status(
+    session: Session,
+    user: AuthenticatedUser,
+    order_id: str,
+    *,
+    now: datetime | None = None,
+) -> OrderOut:
+    current = now if now is not None else datetime.now(UTC)
     order = session.scalar(select(Order).where(Order.id == order_id, Order.user_id == user.user_id))
     if order is None:
         raise AppError(
@@ -522,4 +583,52 @@ def get_order_status(session: Session, user: AuthenticatedUser, order_id: str) -
             status_code=404,
             fix_hint="Check the order id or list your orders via GET /orders.",
         )
+    _sync_order_lifecycle(session, order, current)
+    return _build_order_out(session, order)
+
+
+def cancel_order(
+    session: Session,
+    user: AuthenticatedUser,
+    order_id: str,
+    *,
+    reason: str | None = None,
+    now: datetime | None = None,
+) -> OrderOut:
+    """Cancel an order belonging to the user only when status is PLACED or ACCEPTED."""
+    current = now if now is not None else datetime.now(UTC)
+    order = session.scalar(select(Order).where(Order.id == order_id, Order.user_id == user.user_id))
+    if order is None:
+        raise AppError(
+            code="NOT_FOUND",
+            message=f"Order '{order_id}' not found.",
+            status_code=404,
+            fix_hint="Check the order id before cancelling.",
+        )
+    _sync_order_lifecycle(session, order, current)
+    if order.status not in CANCELLABLE_STATUSES:
+        raise AppError(
+            code="CANNOT_CANCEL",
+            message=f"Order '{order_id}' cannot be cancelled while in status '{order.status}'.",
+            status_code=409,
+            fix_hint="Orders can only be cancelled in PLACED or ACCEPTED status.",
+            details={"status": order.status},
+        )
+    note = (
+        f"Cancelled by user: {reason.strip()}" if reason and reason.strip() else "Cancelled by user"
+    )
+    order.status = "CANCELLED"
+    order.cancelled_at = current
+    order.updated_at = current
+    ev = OrderEvent(
+        id=str(uuid4()),
+        order_id=order.id,
+        status="CANCELLED",
+        note=note,
+        occurred_at=current,
+    )
+    session.add(ev)
+    order.events.append(ev)
+    session.commit()
+    session.refresh(order)
     return _build_order_out(session, order)
