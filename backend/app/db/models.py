@@ -199,6 +199,7 @@ class Confirmation(Base):
     __tablename__ = "confirmations"
     __table_args__ = (
         CheckConstraint("total_paise >= 0", name="non_negative_total"),
+        UniqueConstraint("user_id", "idempotency_key", name="user_idempotency"),
         Index("ix_confirmations_user_expires", "user_id", "expires_at"),
     )
 
@@ -211,6 +212,7 @@ class Confirmation(Base):
     requires_high_value_confirm: Mapped[bool] = mapped_column(
         Boolean, default=False, nullable=False
     )
+    idempotency_key: Mapped[str | None] = mapped_column(String(128), nullable=True)
     expires_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), index=True, nullable=False
     )

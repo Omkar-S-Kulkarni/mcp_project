@@ -274,6 +274,7 @@ def build_genie_graph(
         args: dict[str, Any] = {
             "confirmation_id": preview["confirmation_id"],
             "confirm_high_value": confirm_hv,
+            "idempotency_key": f"genie-{preview['confirmation_id']}",
         }
         t0 = time.perf_counter()
         status = "ok"

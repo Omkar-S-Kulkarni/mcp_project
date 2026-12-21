@@ -113,7 +113,14 @@ def create_app() -> FastAPI:
         allow_origin_regex=settings.cors_origin_regex or None,
         allow_credentials=True,
         allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-        allow_headers=["Authorization", "Content-Type", "X-CSRF-Token", "Accept", "Mcp-Session-Id"],
+        allow_headers=[
+            "Authorization",
+            "Content-Type",
+            "X-CSRF-Token",
+            "Accept",
+            "Mcp-Session-Id",
+            "Idempotency-Key",
+        ],
     )
 
     @app.exception_handler(AppError)

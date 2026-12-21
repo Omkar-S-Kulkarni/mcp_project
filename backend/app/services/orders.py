@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import random
 import secrets
+import time
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
 from sqlalchemy import select, update
+from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm import Session
 
 from backend.app.config import get_settings
@@ -197,6 +200,7 @@ def _build_order_out(
     *,
     now: datetime | None = None,
     eta_breakdown: EtaBreakdownOut | None = None,
+    idempotent_replay: bool = False,
 ) -> OrderOut:
     restaurant = session.get(Restaurant, order.restaurant_id)
     restaurant_name = restaurant.name if restaurant else order.restaurant_id
@@ -235,6 +239,7 @@ def _build_order_out(
         remaining_eta_minutes=remaining_eta,
         eta_breakdown=eta_breakdown,
         high_value_confirmed=order.high_value_confirmed,
+        idempotent_replay=idempotent_replay,
         placed_at=_ensure_utc(order.placed_at),
         updated_at=_ensure_utc(order.updated_at),
         cancelled_at=_ensure_utc(order.cancelled_at) if order.cancelled_at else None,
@@ -381,6 +386,34 @@ def preview_order(
     )
 
 
+def _replay_existing_order(
+    session: Session,
+    *,
+    conf_id: str,
+    user_id: str,
+    idem_key: str | None,
+    now: datetime,
+) -> OrderOut | None:
+    if idem_key is None:
+        return None
+    fresh_conf = session.get(Confirmation, conf_id)
+    if fresh_conf is None or fresh_conf.user_id != user_id:
+        return None
+    if fresh_conf.used_at is None or fresh_conf.idempotency_key != idem_key:
+        return None
+    existing_order = session.scalar(
+        select(Order).where(Order.confirmation_id == conf_id, Order.user_id == user_id)
+    )
+    if existing_order is None:
+        return None
+    return _build_order_out(session, existing_order, now=now, idempotent_replay=True)
+
+
+def _is_sqlite_lock_error(exc: OperationalError) -> bool:
+    msg = str(exc).lower()
+    return "locked" in msg or "busy" in msg
+
+
 def place_order(
     session: Session,
     user: AuthenticatedUser,
@@ -388,12 +421,10 @@ def place_order(
     confirmation_id: str | None,
     confirm_high_value: bool = False,
     delivery_address: str | None = None,
+    idempotency_key: str | None = None,
     now: datetime | None = None,
 ) -> OrderOut:
     """Validate confirmation, safety, open hours, and cart hash; atomically place order."""
-    settings = get_settings()
-    current = now if now is not None else datetime.now(UTC)
-
     if not confirmation_id or not confirmation_id.strip():
         raise AppError(
             code="CONFIRMATION_MISSING",
@@ -402,6 +433,45 @@ def place_order(
             fix_hint="Call preview_order first and pass its confirmation_id.",
         )
     conf_id = confirmation_id.strip()
+    idem_key = idempotency_key.strip() if idempotency_key and idempotency_key.strip() else None
+    current = now if now is not None else datetime.now(UTC)
+
+    max_attempts = 16
+    for attempt in range(max_attempts):
+        try:
+            return _place_order_attempt(
+                session,
+                user,
+                conf_id=conf_id,
+                confirm_high_value=confirm_high_value,
+                delivery_address=delivery_address,
+                idem_key=idem_key,
+                current=current,
+            )
+        except OperationalError as exc:
+            session.rollback()
+            if not _is_sqlite_lock_error(exc) or attempt + 1 >= max_attempts:
+                raise
+            time.sleep(0.015 + random.uniform(0.0, 0.035))
+
+    raise AppError(
+        code="CONFIRMATION_USED",
+        message="Confirmation id could not be claimed concurrently.",
+        status_code=409,
+    )
+
+
+def _place_order_attempt(
+    session: Session,
+    user: AuthenticatedUser,
+    *,
+    conf_id: str,
+    confirm_high_value: bool,
+    delivery_address: str | None,
+    idem_key: str | None,
+    current: datetime,
+) -> OrderOut:
+    settings = get_settings()
 
     confirmation = session.get(Confirmation, conf_id)
     if confirmation is None:
@@ -419,6 +489,15 @@ def place_order(
             fix_hint="Call preview_order using your own account.",
         )
     if confirmation.used_at is not None:
+        replayed = _replay_existing_order(
+            session,
+            conf_id=conf_id,
+            user_id=user.user_id,
+            idem_key=idem_key,
+            now=current,
+        )
+        if replayed is not None:
+            return replayed
         raise AppError(
             code="CONFIRMATION_USED",
             message="Confirmation id has already been used.",
@@ -432,8 +511,46 @@ def place_order(
             status_code=409,
             fix_hint="Call preview_order again to refresh your confirmation id.",
         )
+    if idem_key is not None:
+        other_conf = session.scalar(
+            select(Confirmation).where(
+                Confirmation.user_id == user.user_id,
+                Confirmation.idempotency_key == idem_key,
+                Confirmation.id != conf_id,
+            )
+        )
+        if other_conf is not None:
+            raise AppError(
+                code="IDEMPOTENCY_CONFLICT",
+                message="This idempotency_key was already used for a different confirmation.",
+                status_code=409,
+                fix_hint="Use a fresh idempotency_key for each distinct confirmation.",
+            )
 
-    cart, restaurant, bundle = _load_cart_bundle(session, user.user_id)
+    try:
+        cart, restaurant, bundle = _load_cart_bundle(session, user.user_id)
+    except AppError as exc:
+        if exc.code == "CART_EMPTY":
+            # A concurrent call with the same confirmation may have placed & cleared the cart.
+            session.rollback()
+            fresh_conf = session.get(Confirmation, conf_id)
+            if fresh_conf is not None and fresh_conf.used_at is not None:
+                replayed = _replay_existing_order(
+                    session,
+                    conf_id=conf_id,
+                    user_id=user.user_id,
+                    idem_key=idem_key,
+                    now=current,
+                )
+                if replayed is not None:
+                    return replayed
+                raise AppError(
+                    code="CONFIRMATION_USED",
+                    message="Confirmation id has already been used.",
+                    status_code=409,
+                    fix_hint="Call preview_order to get a fresh confirmation id for a new order.",
+                ) from exc
+        raise
 
     is_open_now, open_reason = is_restaurant_open_now(
         is_open_flag=restaurant.is_open,
@@ -514,19 +631,39 @@ def place_order(
     # against timezone-aware UTC datetimes in its in-memory session evaluator.
     dialect_name = session.get_bind().dialect.name
     compare_now = current.replace(tzinfo=None) if dialect_name == "sqlite" else current
-    claim = session.execute(
-        update(Confirmation)
-        .where(
-            Confirmation.id == conf_id,
-            Confirmation.user_id == user.user_id,
-            Confirmation.used_at.is_(None),
-            Confirmation.expires_at > compare_now,
+    try:
+        claim = session.execute(
+            update(Confirmation)
+            .where(
+                Confirmation.id == conf_id,
+                Confirmation.user_id == user.user_id,
+                Confirmation.used_at.is_(None),
+                Confirmation.expires_at > compare_now,
+            )
+            .values(used_at=current, idempotency_key=idem_key)
+            .execution_options(synchronize_session=False)
         )
-        .values(used_at=current)
-        .execution_options(synchronize_session=False)
-    )
+    except IntegrityError as exc:
+        session.rollback()
+        replayed = _replay_existing_order(
+            session, conf_id=conf_id, user_id=user.user_id, idem_key=idem_key, now=current
+        )
+        if replayed is not None:
+            return replayed
+        raise AppError(
+            code="IDEMPOTENCY_CONFLICT",
+            message="This idempotency_key was already used for a different confirmation.",
+            status_code=409,
+            fix_hint="Use a fresh idempotency_key for each distinct confirmation.",
+        ) from exc
+
     if claim.rowcount != 1:  # type: ignore[attr-defined]
         session.rollback()
+        replayed = _replay_existing_order(
+            session, conf_id=conf_id, user_id=user.user_id, idem_key=idem_key, now=current
+        )
+        if replayed is not None:
+            return replayed
         raise AppError(
             code="CONFIRMATION_USED",
             message="Confirmation id has already been used or expired.",

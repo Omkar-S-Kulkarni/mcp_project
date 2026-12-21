@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 from collections.abc import Generator
 from functools import lru_cache
 from typing import Any
@@ -17,14 +18,20 @@ def make_engine(database_url: str) -> Engine:
     connect_args: dict[str, Any] = {}
     if url.startswith("sqlite"):
         connect_args["check_same_thread"] = False
+        connect_args["timeout"] = 30.0
     engine = create_engine(url, pool_pre_ping=True, connect_args=connect_args)
 
     if url.startswith("sqlite"):
+        is_memory = ":memory:" in url
 
         @event.listens_for(engine, "connect")
-        def _enable_sqlite_fk(dbapi_connection: Any, _connection_record: Any) -> None:
+        def _enable_sqlite_pragmas(dbapi_connection: Any, _connection_record: Any) -> None:
             cursor = dbapi_connection.cursor()
             cursor.execute("PRAGMA foreign_keys=ON")
+            cursor.execute("PRAGMA busy_timeout=30000")
+            if not is_memory:
+                with contextlib.suppress(Exception):
+                    cursor.execute("PRAGMA journal_mode=WAL")
             cursor.close()
 
     return engine

@@ -55,6 +55,7 @@ class PlaceOrderRequest(BaseModel):
     confirmation_id: str | None = Field(default=None, max_length=128)
     confirm_high_value: bool = False
     delivery_address: str | None = Field(default=None, max_length=500)
+    idempotency_key: str | None = Field(default=None, max_length=128)
 
 
 class OrderItemOut(BaseModel):
@@ -85,6 +86,7 @@ class OrderOut(BaseModel):
     remaining_eta_minutes: int | None = None
     eta_breakdown: EtaBreakdownOut | None = None
     high_value_confirmed: bool
+    idempotent_replay: bool = False
     placed_at: datetime
     updated_at: datetime
     cancelled_at: datetime | None

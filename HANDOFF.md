@@ -3,9 +3,9 @@
 **Agent: read after GUIDE.md. Update at the end of every prompt. Keep it under 150 lines; summarise old entries.**
 
 ## Now
-- Last completed prompt: P15 (Isolation and security audit — 218 tests green, dependency audits clean, live security probe verified)
-- Next prompt: P16 (or complete P07 public deploy via `docs/deploy.md`)
-- App state: Cross-user isolation verified across all REST endpoints + 8 MCP tools; 6 audit findings fixed (`docs/security_audit.md`: 128 KB ASGI body cap, security headers, strict CORS allowlists, MCP/REST input bounds, `Settings.__repr__` & error secret redaction, 500 sanitizer); 0 CVEs (`pip-audit`, `npm audit --omit=dev`); full auth/profile/MCP tokens/safety/search/ETA/hours/lifecycle/agent features operational.
+- Last completed prompt: P16 (Confirmation hardening — 221 tests green, live 20-thread concurrency probe verified)
+- Next prompt: P17 (or complete P07 public deploy via `docs/deploy.md`)
+- App state: Hardened checkout confirmation (`confirmations.idempotency_key` migration `216fd8286738`, safe idempotent retry via `idempotency_key`/`Idempotency-Key` header, single-use `CONFIRMATION_USED`, expiry boundary, cart/price/address/fee hash, high-value gate, SQLite WAL+busy_timeout & lock-retry surviving 20 concurrent calls); security audit (`docs/security_audit.md`); full auth/profile/MCP tokens/safety/search/ETA/hours/lifecycle/agent features operational.
 - Working on: -
 
 ## Run it
@@ -14,13 +14,13 @@
 - Run API + MCP: `uv run uvicorn backend.app.api.main:app --reload --port 8000` (MCP at `http://localhost:8000/mcp`)
 - Run Web UI: `cd web && npm run dev` (`http://localhost:3000`, `/chat`, `/profile`)
 - Lint / format / typecheck: `uv run ruff check .`, `uv run ruff format --check .`, `uv run pyright`, `cd web && npm run lint && npx tsc --noEmit && npm run build`
-- Tests: `uv run pytest -v` (218 passed)
+- Tests: `uv run pytest -v` (221 passed)
 - Dataset report (P01): `uv run python -m backend.app.services.dataset_report`
 
 ## Deployed
 - API / MCP URL: not deployed yet (follow `docs/deploy.md`)
 - Web URL: not deployed yet (follow `docs/deploy.md`)
-- Repo: `https://github.com/Omkar-S-Kulkarni/mcp_project.git` (`main` branch, pushed through `P14` and auto-pushed each prompt)
+- Repo: `https://github.com/Omkar-S-Kulkarni/mcp_project.git` (`main` branch, pushed through `P15` and auto-pushed each prompt)
 
 ## Environment variables (names only, never values)
 DATABASE_URL, PORT, OPENROUTER_API_KEY, OPENROUTER_MODEL, OPENROUTER_BASE_URL, GROQ_API_KEY, GROQ_MODEL, GROQ_BASE_URL, LLM_MODE, APP_ENV, LOG_LEVEL, TIMEZONE, DEFAULT_MINUTES_PER_KM, DELIVERY_FEE_PAISE, HIGH_VALUE_THRESHOLD_PAISE, CONFIRMATION_TTL_SECONDS, ORDER_STAGE_SECONDS, TOKEN_PEPPER, SESSION_TTL_SECONDS, SESSION_COOKIE_SECURE, AUTH_RATE_LIMIT, AUTH_RATE_WINDOW_SECONDS, EVAL_TOKEN_RATE_LIMIT, EVAL_TOKEN_RATE_WINDOW_SECONDS, NEXT_PUBLIC_API_URL, CORS_ORIGINS, CORS_ORIGIN_REGEX, MCP_SERVER_URL
@@ -70,6 +70,7 @@ Location: `data/twiggy_genie_v1/`. 120 restaurants (`R001`–`R120`, 20/city, 8 
 | P13 | `pwdlib[argon2]` Argon2id + timing-safe dummy verify, HMAC-hashed `tokens` (`label="session"`, `expires_at`), HttpOnly `twiggy_session` + double-submit `X-CSRF-Token`, `/api/auth/{signup,login,logout,me}` | Zero migration needed; works across REST, Next.js chat, and Bearer MCP |
 | P14 | Profile edit invalidates open unused `Confirmation` rows (`expires_at=now`) only when `diet`/`allergens` change; show-once `/api/tokens` (`label != 'session'`) + `/api/tokens/client-config` (`mcp-remote` for Claude, native HTTP for Cursor) + `/profile` UI | Non-safety edits keep previews valid; raw MCP secrets never stored or re-listed |
 | P15 | Pure-ASGI `SecurityMiddleware` (128 KB limit, `nosniff`/`DENY`/`Referrer-Policy`), strict CORS + allowlists, `max_length`/path bounds across MCP+REST, `Settings.__repr__` + `redact_secrets()`, generic 500 handler (`docs/security_audit.md`) | Avoids `BaseHTTPMiddleware` streaming pitfalls on `/mcp`; eliminates oversized DoS, wildcard CORS, and key leakage |
+| P16 | Migration `216fd8286738` (`confirmations.idempotency_key` + `UniqueConstraint`), safe retry (`Idempotency-Key`/`idempotency_key` -> `200` + `X-Idempotent-Replay: true`), SQLite WAL + lock retry + empty-cart re-check under concurrency | Single-use without key vs safe retry with key; passes 20-thread concurrency storm cleanly |
 
 ## Known issues and open questions
 - **Action needed from user**: create public GitHub repo + Neon + Render + Vercel (`docs/deploy.md`) for live public URL check (P07).
@@ -81,7 +82,8 @@ Location: `data/twiggy_genie_v1/`. 120 restaurants (`R001`–`R120`, 20/city, 8 
 |---|---|---|---|---|---|---|---|
 
 ## Session log (newest first)
-- P15 | done | Security/isolation audit (`docs/security_audit.md`), 6 fixes (MCP+REST bounds, 128 KB ASGI cap, CORS, secret redaction, headers), `pip-audit` & `npm audit` (0 vulns), 218 tests green, live IDOR/413 probe verified | - | pending commit
+- P16 | done | Confirmation hardening (`216fd8286738` migration, idempotency_key safe retry, all rejection codes, 20-thread concurrency 1 placed / 19 CONFIRMATION_USED & 20/20 shared-key replay), 221 tests green, live probe verified | - | pending commit
+- P15 | done | Security/isolation audit (`docs/security_audit.md`), 6 fixes (MCP+REST bounds, 128 KB ASGI cap, CORS, secret redaction, headers), `pip-audit` & `npm audit` (0 vulns), 218 tests green, live IDOR/413 probe verified | - | 7bb9fea
 - P14 | done | Profile onboarding/edit + preview invalidation on safety change, show-once revocable MCP tokens + client configs + `/profile` UI; 214 tests green, web build green, live probe verified | - | 312271b
 - P13 | done | Argon2id password hashing, HttpOnly session cookies, double-submit CSRF, rate limits, generic errors, logout, Next.js account UI; 212 tests green, web build green, live probe verified | - | 3066ad4
 - P12 | done | Legal transition matrix, monotonic simulator, dev-only fast-forward, idempotent cancel, `remaining_eta_minutes`, 208 tests green, live restart + MCP probe verified | - | be7b2d3

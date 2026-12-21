@@ -478,6 +478,13 @@ def place_order(
         str | None,
         Field(max_length=500, description="Must match preview_order address if provided"),
     ] = None,
+    idempotency_key: Annotated[
+        str | None,
+        Field(
+            max_length=128,
+            description="Optional retry key; repeating the same confirmation+key returns the same order",
+        ),
+    ] = None,
 ) -> OrderOut:
     user = _require_user()
     session = get_session_factory()()
@@ -489,6 +496,7 @@ def place_order(
                 confirmation_id=confirmation_id,
                 confirm_high_value=confirm_high_value,
                 delivery_address=delivery_address,
+                idempotency_key=idempotency_key,
                 now=get_mcp_clock()(),
             )
         except AppError as exc:

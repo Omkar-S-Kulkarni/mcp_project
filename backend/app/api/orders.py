@@ -6,12 +6,13 @@ from collections.abc import Callable
 from datetime import datetime
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Path, status
+from fastapi import APIRouter, Depends, Header, Path, Response, status
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from backend.app.api.auth import get_current_user
 from backend.app.api.clock import get_clock
+from backend.app.core.errors import AppError
 from backend.app.db.session import get_db
 from backend.app.schemas.order import (
     AdvanceOrderRequest,
@@ -57,18 +58,36 @@ def preview(
 @router.post("", response_model=OrderOut, status_code=status.HTTP_201_CREATED)
 def place(
     body: PlaceOrderRequest,
+    response: Response,
     user: Annotated[AuthenticatedUser, Depends(get_current_user)],
     db: Annotated[Session, Depends(get_db)],
     clock: Annotated[Callable[[], datetime], Depends(get_clock)],
+    idempotency_key_header: Annotated[
+        str | None, Header(alias="Idempotency-Key", max_length=128)
+    ] = None,
 ) -> OrderOut:
-    return place_order(
+    header_key = idempotency_key_header.strip() if idempotency_key_header else None
+    body_key = body.idempotency_key.strip() if body.idempotency_key else None
+    if header_key and body_key and header_key != body_key:
+        raise AppError(
+            code="IDEMPOTENCY_KEY_MISMATCH",
+            message="Idempotency-Key header does not match body idempotency_key.",
+            status_code=400,
+        )
+    effective_key = body_key or header_key
+    order = place_order(
         db,
         user,
         confirmation_id=body.confirmation_id,
         confirm_high_value=body.confirm_high_value,
         delivery_address=body.delivery_address,
+        idempotency_key=effective_key,
         now=clock(),
     )
+    if order.idempotent_replay:
+        response.status_code = status.HTTP_200_OK
+        response.headers["X-Idempotent-Replay"] = "true"
+    return order
 
 
 @router.get("", response_model=list[OrderOut])
