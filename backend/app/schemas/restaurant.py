@@ -32,6 +32,8 @@ class RestaurantOut(BaseModel):
     rating: float
     open_hours: str
     is_open: bool
+    is_open_now: bool = True
+    open_status_reason: str = ""
     price_band: int
     estimated_eta_minutes: int | None = None
     eta_breakdown: EtaBreakdownOut | None = None

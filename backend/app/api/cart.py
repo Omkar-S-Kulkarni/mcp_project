@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
+from datetime import datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
 from backend.app.api.auth import get_current_user
+from backend.app.api.clock import get_clock
 from backend.app.db.session import get_db
 from backend.app.schemas.cart import AddToCartRequest, CartOut, UpdateCartItemRequest
 from backend.app.services.auth import AuthenticatedUser
@@ -35,8 +38,9 @@ def add_item(
     body: AddToCartRequest,
     user: Annotated[AuthenticatedUser, Depends(get_current_user)],
     db: Annotated[Session, Depends(get_db)],
+    clock: Annotated[Callable[[], datetime], Depends(get_clock)],
 ) -> CartOut:
-    return add_to_cart(db, user, dish_id=body.dish_id, quantity=body.quantity)
+    return add_to_cart(db, user, dish_id=body.dish_id, quantity=body.quantity, now=clock())
 
 
 @router.patch("/items/{dish_id}", response_model=CartOut)
@@ -45,8 +49,9 @@ def update_item(
     body: UpdateCartItemRequest,
     user: Annotated[AuthenticatedUser, Depends(get_current_user)],
     db: Annotated[Session, Depends(get_db)],
+    clock: Annotated[Callable[[], datetime], Depends(get_clock)],
 ) -> CartOut:
-    return update_cart_item(db, user, dish_id=dish_id, quantity=body.quantity)
+    return update_cart_item(db, user, dish_id=dish_id, quantity=body.quantity, now=clock())
 
 
 @router.delete("/items/{dish_id}", response_model=CartOut)

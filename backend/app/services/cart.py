@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from uuid import uuid4
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from backend.app.config import get_settings
+from backend.app.core.commerce import is_restaurant_open_now
 from backend.app.core.errors import AppError
 from backend.app.core.safety import DishSafetyInput, check_dish
 from backend.app.db.models import Cart, CartItem, Dish, Restaurant
@@ -142,12 +145,36 @@ def view_cart(session: Session, user: AuthenticatedUser) -> CartOut:
     return _build_cart_out(session, cart)
 
 
+def _assert_restaurant_open(restaurant: Restaurant, now: datetime | None) -> None:
+    settings = get_settings()
+    current_time = now if now is not None else datetime.now(UTC)
+    is_open_now, open_reason = is_restaurant_open_now(
+        is_open_flag=restaurant.is_open,
+        open_hours=restaurant.open_hours,
+        now=current_time,
+        timezone_name=settings.timezone,
+    )
+    if not is_open_now:
+        raise AppError(
+            code="CLOSED",
+            message=f"Restaurant '{restaurant.name}' ({restaurant.id}) is currently closed: {open_reason}",
+            status_code=409,
+            fix_hint="Choose a restaurant that is currently open.",
+            details={
+                "restaurant_id": restaurant.id,
+                "open_hours": restaurant.open_hours,
+                "is_open_flag": restaurant.is_open,
+            },
+        )
+
+
 def add_to_cart(
     session: Session,
     user: AuthenticatedUser,
     *,
     dish_id: str,
     quantity: int,
+    now: datetime | None = None,
 ) -> CartOut:
     dish = session.get(Dish, dish_id)
     if dish is None:
@@ -166,14 +193,7 @@ def add_to_cart(
             status_code=404,
         )
 
-    if not restaurant.is_open:
-        raise AppError(
-            code="CLOSED",
-            message=f"Restaurant '{restaurant.name}' ({restaurant.id}) is currently closed.",
-            status_code=409,
-            fix_hint="Choose an open restaurant instead.",
-            details={"restaurant_id": restaurant.id},
-        )
+    _assert_restaurant_open(restaurant, now)
 
     _assert_dish_safe(session, dish, user)
 
@@ -222,6 +242,7 @@ def update_cart_item(
     *,
     dish_id: str,
     quantity: int,
+    now: datetime | None = None,
 ) -> CartOut:
     cart = session.scalar(select(Cart).where(Cart.user_id == user.user_id))
     if cart is None:
@@ -250,6 +271,9 @@ def update_cart_item(
             raise AppError(
                 code="NOT_FOUND", message=f"Dish '{dish_id}' not found.", status_code=404
             )
+        restaurant = session.get(Restaurant, dish.restaurant_id)
+        if restaurant is not None:
+            _assert_restaurant_open(restaurant, now)
         _assert_dish_safe(session, dish, user)
         existing.quantity = quantity
         existing.unit_price_paise = dish.price_paise

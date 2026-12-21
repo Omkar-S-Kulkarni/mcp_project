@@ -23,8 +23,8 @@ from fastmcp.client.transports import StreamableHttpTransport
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
+from backend.app.api.clock import get_clock
 from backend.app.api.main import create_app
-from backend.app.api.orders import get_clock
 from backend.app.config import get_settings
 from backend.app.core.commerce import (
     CITY_COORDS,
@@ -37,6 +37,7 @@ from backend.app.core.commerce import (
 from backend.app.db.models import Dish, Profile, Restaurant
 from backend.app.db.seed import DEFAULT_DATA_DIR, seed_from_dir
 from backend.app.db.session import get_db, get_engine, get_session_factory, make_engine
+from backend.app.mcp.server import reset_mcp_clock, set_mcp_clock
 from backend.app.schemas.auth import EvalTokenRequest
 from backend.app.services.auth import create_eval_user_and_token, resolve_user_from_token
 from backend.app.services.cart import add_to_cart
@@ -44,7 +45,7 @@ from backend.app.services.orders import place_order, preview_order
 from backend.app.services.restaurants import SearchParams, search_restaurants
 
 IST = ZoneInfo("Asia/Kolkata")
-OPEN_DAYTIME = datetime(2026, 12, 21, 14, 0, tzinfo=IST).astimezone(UTC)
+OPEN_DAYTIME = datetime(2026, 12, 21, 19, 0, tzinfo=IST).astimezone(UTC)
 
 
 def _seed_db(tmp_path: Path) -> str:
@@ -123,9 +124,11 @@ def live_mcp(
     else:
         raise RuntimeError("Live server failed to start")
 
+    set_mcp_clock(lambda: OPEN_DAYTIME)
     try:
         yield base_url, tok
     finally:
+        reset_mcp_clock()
         server.should_exit = True
         thread.join(timeout=5)
         get_engine().dispose()
@@ -250,6 +253,7 @@ def test_under_30_minutes_never_returns_slower_option(
         session,
         SearchParams(city="Hyderabad", max_eta_minutes=30, open_only=True, limit=50),
         user_coords=hyderabad,
+        now=OPEN_DAYTIME,
     )
     assert resp.total > 0
     for rest in resp.items:

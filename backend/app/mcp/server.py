@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
+from datetime import UTC, datetime
 from typing import Annotated, Any
 
 from fastmcp import FastMCP
@@ -32,6 +34,30 @@ from backend.app.services.restaurants import SearchParams
 from backend.app.services.restaurants import search_restaurants as svc_search_restaurants
 
 
+def _default_clock() -> datetime:
+    return datetime.now(UTC)
+
+
+_clock: Callable[[], datetime] = _default_clock
+
+
+def get_mcp_clock() -> Callable[[], datetime]:
+    """Return the active clock callable used by MCP tools."""
+    return _clock
+
+
+def set_mcp_clock(clock: Callable[[], datetime]) -> None:
+    """Override the MCP clock callable (for tests and deterministic demos)."""
+    global _clock
+    _clock = clock
+
+
+def reset_mcp_clock() -> None:
+    """Restore the default UTC wall clock for MCP tools."""
+    global _clock
+    _clock = _default_clock
+
+
 class RestaurantSummaryOut(BaseModel):
     id: str
     name: str
@@ -39,6 +65,8 @@ class RestaurantSummaryOut(BaseModel):
     cuisine: str
     rating: float
     is_open: bool
+    is_open_now: bool = True
+    open_status_reason: str = ""
     open_hours: str
     price_band: int
     estimated_eta_minutes: int | None = None
@@ -211,6 +239,7 @@ def search_restaurants(
             ),
             profile_constraints=user.constraints,
             user_id=user.user_id,
+            now=get_mcp_clock()(),
         )
         summaries = [
             RestaurantSummaryOut(
@@ -220,6 +249,8 @@ def search_restaurants(
                 cuisine=item.cuisine,
                 rating=item.rating,
                 is_open=item.is_open,
+                is_open_now=item.is_open_now,
+                open_status_reason=item.open_status_reason,
                 open_hours=item.open_hours,
                 price_band=item.price_band,
                 estimated_eta_minutes=item.estimated_eta_minutes,
@@ -279,7 +310,11 @@ def get_menu(
     try:
         try:
             menu = svc_get_menu(
-                session, restaurant_id, constraints=user.constraints, safe_only=True
+                session,
+                restaurant_id,
+                constraints=user.constraints,
+                safe_only=True,
+                now=get_mcp_clock()(),
             )
         except AppError as exc:
             _raise_tool_error(exc)
@@ -324,7 +359,13 @@ def add_to_cart(
     session = get_session_factory()()
     try:
         try:
-            return svc_add_to_cart(session, user, dish_id=dish_id, quantity=quantity)
+            return svc_add_to_cart(
+                session,
+                user,
+                dish_id=dish_id,
+                quantity=quantity,
+                now=get_mcp_clock()(),
+            )
         except AppError as exc:
             _raise_tool_error(exc)
             raise
@@ -383,6 +424,7 @@ def preview_order(
                 user,
                 delivery_address=delivery_address,
                 request_budget_paise=max_budget_rupees * 100 if max_budget_rupees else None,
+                now=get_mcp_clock()(),
             )
         except AppError as exc:
             _raise_tool_error(exc)
@@ -426,6 +468,7 @@ def place_order(
                 confirmation_id=confirmation_id,
                 confirm_high_value=confirm_high_value,
                 delivery_address=delivery_address,
+                now=get_mcp_clock()(),
             )
         except AppError as exc:
             _raise_tool_error(exc)
@@ -454,7 +497,7 @@ def track_order(
     session = get_session_factory()()
     try:
         try:
-            return svc_get_order_status(session, user, order_id)
+            return svc_get_order_status(session, user, order_id, now=get_mcp_clock()())
         except AppError as exc:
             _raise_tool_error(exc)
             raise
@@ -483,7 +526,7 @@ def cancel_order(
     session = get_session_factory()()
     try:
         try:
-            return svc_cancel_order(session, user, order_id, reason=reason)
+            return svc_cancel_order(session, user, order_id, reason=reason, now=get_mcp_clock()())
         except AppError as exc:
             _raise_tool_error(exc)
             raise

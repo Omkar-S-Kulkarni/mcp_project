@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from datetime import UTC, datetime
+from datetime import datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, status
@@ -11,6 +11,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from backend.app.api.auth import get_current_user
+from backend.app.api.clock import get_clock
 from backend.app.db.session import get_db
 from backend.app.schemas.order import (
     OrderOut,
@@ -33,10 +34,6 @@ class CancelOrderRequest(BaseModel):
 
 
 router = APIRouter(prefix="/orders", tags=["orders"])
-
-
-def get_clock() -> Callable[[], datetime]:
-    return lambda: datetime.now(UTC)
 
 
 @router.post("/preview", response_model=OrderPreviewOut)

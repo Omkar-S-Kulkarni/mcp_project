@@ -20,6 +20,8 @@ export interface Restaurant {
   rating: number;
   open_hours: string;
   is_open: boolean;
+  is_open_now?: boolean;
+  open_status_reason?: string;
   price_band: number;
   estimated_eta_minutes?: number | null;
   eta_breakdown?: EtaBreakdown | null;

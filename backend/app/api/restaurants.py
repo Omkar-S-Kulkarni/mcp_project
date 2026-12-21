@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
+from datetime import datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
 from backend.app.api.auth import get_optional_user
+from backend.app.api.clock import get_clock
 from backend.app.core.safety import Diet
 from backend.app.db.session import get_db
 from backend.app.schemas.restaurant import RestaurantListResponse
@@ -21,6 +24,7 @@ router = APIRouter(tags=["restaurants"])
 def get_restaurants(
     db: Annotated[Session, Depends(get_db)],
     user: Annotated[AuthenticatedUser | None, Depends(get_optional_user)],
+    clock: Annotated[Callable[[], datetime], Depends(get_clock)],
     q: Annotated[
         str | None, Query(max_length=200, description="Text filter (name, cuisine, description)")
     ] = None,
@@ -75,4 +79,5 @@ def get_restaurants(
         constraints=user.constraints if user is not None else None,
         user_id=user.user_id if user is not None else None,
         user_coords=explicit_coords,
+        now=clock(),
     )

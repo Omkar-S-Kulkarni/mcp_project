@@ -8,8 +8,10 @@ import socket
 import threading
 import time
 from collections.abc import Generator
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import httpx
 import pytest
@@ -21,6 +23,7 @@ from fastmcp import Client
 from fastmcp.client.transports import StreamableHttpTransport
 from sqlalchemy.orm import Session, sessionmaker
 
+from backend.app.api.clock import get_clock
 from backend.app.api.main import create_app
 from backend.app.config import get_settings
 from backend.app.core.commerce import compute_eta_minutes
@@ -28,9 +31,13 @@ from backend.app.core.safety import Diet, DishSafetyInput, SafetyConstraints, ch
 from backend.app.core.search import tokenize_dish_query
 from backend.app.db.seed import DEFAULT_DATA_DIR, seed_from_dir
 from backend.app.db.session import get_db, get_engine, get_session_factory, make_engine
+from backend.app.mcp.server import reset_mcp_clock, set_mcp_clock
 from backend.app.schemas.auth import EvalTokenRequest
 from backend.app.services.auth import create_eval_user_and_token
 from backend.app.services.restaurants import SearchParams, search_restaurants
+
+# 19:00 IST: both 10:00-23:00 daytime and 18:00-02:00 overnight restaurants are open.
+BOTH_OPEN_IST = datetime(2026, 12, 21, 19, 0, tzinfo=ZoneInfo("Asia/Kolkata")).astimezone(UTC)
 
 
 def _load_raw_dataset() -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
@@ -187,6 +194,7 @@ def api_client(tmp_path: Path) -> Generator[TestClient, None, None]:
 
     app = create_app()
     app.dependency_overrides[get_db] = _override_db
+    app.dependency_overrides[get_clock] = lambda: lambda: BOTH_OPEN_IST
     try:
         with TestClient(app) as client:
             yield client
@@ -233,9 +241,11 @@ def live_mcp(
     else:
         raise RuntimeError("Live server failed to start")
 
+    set_mcp_clock(lambda: BOTH_OPEN_IST)
     try:
         yield base_url, tok
     finally:
+        reset_mcp_clock()
         server.should_exit = True
         thread.join(timeout=5)
         get_engine().dispose()
@@ -304,6 +314,7 @@ def test_filters_match_brute_force_dataset(seeded_session: Session, case: dict[s
         seeded_session,
         SearchParams(limit=200, offset=0, **case),
         user_coords=user_coords,
+        now=BOTH_OPEN_IST,
     )
 
     assert resp.total == len(expected)
@@ -332,14 +343,17 @@ def test_explainable_ranking_and_pagination(seeded_session: Session) -> None:
     first = search_restaurants(
         seeded_session,
         SearchParams(city="Hyderabad", open_only=True, limit=5, offset=0),
+        now=BOTH_OPEN_IST,
     )
     second = search_restaurants(
         seeded_session,
         SearchParams(city="Hyderabad", open_only=True, limit=5, offset=5),
+        now=BOTH_OPEN_IST,
     )
     all_open = search_restaurants(
         seeded_session,
         SearchParams(city="Hyderabad", open_only=True, limit=50, offset=0),
+        now=BOTH_OPEN_IST,
     )
 
     assert first.total == all_open.total == second.total

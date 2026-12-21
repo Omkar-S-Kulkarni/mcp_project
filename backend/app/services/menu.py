@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
+
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from backend.app.config import get_settings
+from backend.app.core.commerce import is_restaurant_open_now
 from backend.app.core.errors import AppError
 from backend.app.core.safety import DishSafetyInput, SafetyConstraints, check_dish
 from backend.app.db.models import Dish, Restaurant
@@ -22,6 +26,7 @@ def get_menu(
     *,
     constraints: SafetyConstraints | None = None,
     safe_only: bool = True,
+    now: datetime | None = None,
 ) -> MenuResponse:
     restaurant = session.get(Restaurant, restaurant_id)
     if restaurant is None:
@@ -31,6 +36,15 @@ def get_menu(
             status_code=404,
             fix_hint="Use search_restaurants to pick a valid restaurant id.",
         )
+
+    settings = get_settings()
+    current_time = now if now is not None else datetime.now(UTC)
+    is_open_now, open_status_reason = is_restaurant_open_now(
+        is_open_flag=restaurant.is_open,
+        open_hours=restaurant.open_hours,
+        now=current_time,
+        timezone_name=settings.timezone,
+    )
 
     dishes = session.scalars(
         select(Dish)
@@ -89,6 +103,8 @@ def get_menu(
         city=restaurant.city,
         cuisine=restaurant.cuisine,
         is_open=restaurant.is_open,
+        is_open_now=is_open_now,
+        open_status_reason=open_status_reason,
         open_hours=restaurant.open_hours,
         items=items,
         total_dishes=len(dishes),

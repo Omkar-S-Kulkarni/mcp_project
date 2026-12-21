@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime
 
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
@@ -148,18 +148,21 @@ def search_restaurants(
             clauses.append(func.lower(Restaurant.description).like(term))
         stmt = stmt.where(or_(*clauses))
 
-    restaurants = list(session.scalars(stmt).all())
-    if params.open_only and now is not None:
-        restaurants = [
-            rest
-            for rest in restaurants
-            if is_restaurant_open_now(
-                is_open_flag=rest.is_open,
-                open_hours=rest.open_hours,
-                now=now,
-                timezone_name=settings.timezone,
-            )[0]
-        ]
+    current_time = now if now is not None else datetime.now(UTC)
+    all_restaurants = list(session.scalars(stmt).all())
+    open_status_by_id: dict[str, tuple[bool, str]] = {}
+    restaurants: list[Restaurant] = []
+    for rest in all_restaurants:
+        is_open_now, open_reason = is_restaurant_open_now(
+            is_open_flag=rest.is_open,
+            open_hours=rest.open_hours,
+            now=current_time,
+            timezone_name=settings.timezone,
+        )
+        open_status_by_id[rest.id] = (is_open_now, open_reason)
+        if params.open_only and not is_open_now:
+            continue
+        restaurants.append(rest)
 
     dishes_by_restaurant: dict[str, list[Dish]] = {}
     if restaurants and (has_dish_filter or params.max_matching_dishes > 0):
@@ -260,6 +263,7 @@ def search_restaurants(
             if best_eta_breakdown is not None
             else None
         )
+        is_open_now, open_reason = open_status_by_id[rest.id]
         out = RestaurantOut(
             id=rest.id,
             name=rest.name,
@@ -271,6 +275,8 @@ def search_restaurants(
             rating=rest.rating,
             open_hours=rest.open_hours,
             is_open=rest.is_open,
+            is_open_now=is_open_now,
+            open_status_reason=open_reason,
             price_band=rest.price_band,
             estimated_eta_minutes=best_eta,
             eta_breakdown=eta_breakdown_out,

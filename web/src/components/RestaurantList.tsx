@@ -160,13 +160,14 @@ export function RestaurantList() {
                   </td>
                   <td className="whitespace-nowrap px-4 py-3">
                     <span
+                      title={r.open_status_reason ?? undefined}
                       className={`inline-block rounded-full px-2 py-0.5 text-xs font-medium ${
-                        r.is_open
+                        (r.is_open_now ?? r.is_open)
                           ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300"
                           : "bg-zinc-200 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-400"
                       }`}
                     >
-                      {r.is_open ? "Open" : "Closed"}
+                      {(r.is_open_now ?? r.is_open) ? "Open" : "Closed"}
                     </span>
                   </td>
                 </tr>

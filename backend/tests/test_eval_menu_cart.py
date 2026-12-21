@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Generator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import pytest
 from alembic import command
@@ -14,11 +15,14 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 from backend.app.api.auth import SlidingWindowLimiter
+from backend.app.api.clock import get_clock
 from backend.app.api.main import create_app
 from backend.app.core.security import hash_token
 from backend.app.db.models import Dish, Restaurant, Token, User
 from backend.app.db.seed import DEFAULT_DATA_DIR, seed_from_dir
 from backend.app.db.session import get_db, make_engine
+
+BOTH_OPEN_IST = datetime(2026, 12, 21, 19, 0, tzinfo=ZoneInfo("Asia/Kolkata")).astimezone(UTC)
 
 
 @pytest.fixture()
@@ -39,6 +43,7 @@ def seeded_env(tmp_path: Path) -> Generator[tuple[TestClient, Session], None, No
         yield session
 
     app.dependency_overrides[get_db] = override_get_db
+    app.dependency_overrides[get_clock] = lambda: lambda: BOTH_OPEN_IST
     client = TestClient(app)
     try:
         yield client, session

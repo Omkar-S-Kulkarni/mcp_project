@@ -38,6 +38,8 @@ class MenuResponse(BaseModel):
     city: str
     cuisine: str
     is_open: bool
+    is_open_now: bool = True
+    open_status_reason: str = ""
     open_hours: str
     items: list[DishOut]
     total_dishes: int
