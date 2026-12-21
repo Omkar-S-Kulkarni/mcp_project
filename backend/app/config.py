@@ -27,6 +27,7 @@ class Settings(BaseSettings):
     timezone: str = "Asia/Kolkata"
     default_minutes_per_km: float = 4.0
     high_value_threshold_paise: int = 200_000
+    delivery_fee_paise: int = 0
     confirmation_ttl_seconds: int = 300
     token_pepper: str = ""
     eval_token_rate_limit: int = 120
