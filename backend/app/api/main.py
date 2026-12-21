@@ -16,6 +16,7 @@ from backend.app.api.cart import router as cart_router
 from backend.app.api.chat import router as chat_router
 from backend.app.api.menu import router as menu_router
 from backend.app.api.orders import router as orders_router
+from backend.app.api.profile import router as profile_router
 from backend.app.api.restaurants import router as restaurants_router
 from backend.app.config import get_settings
 from backend.app.core.errors import AppError
@@ -61,6 +62,7 @@ def create_app() -> FastAPI:
         )
 
     app.include_router(auth_router)
+    app.include_router(profile_router)
     app.include_router(restaurants_router)
     app.include_router(menu_router)
     app.include_router(cart_router)

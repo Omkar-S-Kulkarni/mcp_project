@@ -327,12 +327,20 @@ export function GenieChat() {
             <code className="rounded bg-zinc-100 px-1 dark:bg-zinc-800">place_order</code>.
           </p>
         </div>
-        <Link
-          href="/"
-          className="rounded-md border border-zinc-300 px-3 py-1.5 text-sm hover:bg-zinc-50 dark:border-zinc-700 dark:hover:bg-zinc-900"
-        >
-          ← Restaurants
-        </Link>
+        <div className="flex gap-2">
+          <Link
+            href="/"
+            className="rounded-md border border-zinc-300 px-3 py-1.5 text-sm hover:bg-zinc-50 dark:border-zinc-700 dark:hover:bg-zinc-900"
+          >
+            ← Restaurants
+          </Link>
+          <Link
+            href="/profile"
+            className="rounded-md border border-zinc-300 px-3 py-1.5 text-sm hover:bg-zinc-50 dark:border-zinc-700 dark:hover:bg-zinc-900"
+          >
+            Profile &amp; MCP
+          </Link>
+        </div>
       </header>
 
       <ServerStatusBanner />

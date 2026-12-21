@@ -140,3 +140,48 @@ export interface AuthSessionResponse {
   user: UserProfile;
   csrf_token: string;
 }
+
+export interface FullProfile {
+  user_id: string;
+  email: string;
+  display_name: string | null;
+  address: string;
+  city: string;
+  lat: number | null;
+  lng: number | null;
+  diet: "veg" | "jain" | "eggetarian" | "nonveg";
+  allergens: string[];
+  default_budget_rupees: number;
+  default_budget_paise: number;
+  is_eval: boolean;
+}
+
+export interface ProfileUpdateResponse {
+  profile: FullProfile;
+  safety_constraints_changed: boolean;
+  invalidated_previews: number;
+}
+
+export interface McpTokenMeta {
+  id: string;
+  label: string;
+  created_at: string;
+  expires_at: string | null;
+  revoked_at: string | null;
+  active: boolean;
+}
+
+export interface McpTokenCreateResponse {
+  token_meta: McpTokenMeta;
+  token: string;
+  token_prefix: string;
+  warning: string;
+}
+
+export interface McpClientConfigs {
+  mcp_url: string;
+  cursor_json: string;
+  claude_desktop_json: string;
+  inspector_command: string;
+  curl_command: string;
+}
