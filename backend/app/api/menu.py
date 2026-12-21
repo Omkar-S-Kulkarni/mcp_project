@@ -1,0 +1,34 @@
+"""FastAPI route for restaurant menus."""
+
+from __future__ import annotations
+
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, Query
+from sqlalchemy.orm import Session
+
+from backend.app.api.auth import get_optional_user
+from backend.app.db.session import get_db
+from backend.app.schemas.menu import MenuResponse
+from backend.app.services.auth import AuthenticatedUser
+from backend.app.services.menu import get_menu
+
+router = APIRouter(tags=["menu"])
+
+
+@router.get("/restaurants/{restaurant_id}/menu", response_model=MenuResponse)
+def read_menu(
+    restaurant_id: str,
+    db: Annotated[Session, Depends(get_db)],
+    user: Annotated[AuthenticatedUser | None, Depends(get_optional_user)],
+    safe_only: Annotated[
+        bool,
+        Query(description="When authenticated, hide dishes blocked by diet or allergens."),
+    ] = True,
+) -> MenuResponse:
+    return get_menu(
+        db,
+        restaurant_id,
+        constraints=user.constraints if user is not None else None,
+        safe_only=safe_only,
+    )

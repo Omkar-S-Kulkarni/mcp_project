@@ -28,6 +28,9 @@ class Settings(BaseSettings):
     default_minutes_per_km: float = 4.0
     high_value_threshold_paise: int = 200_000
     confirmation_ttl_seconds: int = 300
+    token_pepper: str = ""
+    eval_token_rate_limit: int = 120
+    eval_token_rate_window_seconds: int = 60
     cors_origins: str = "http://localhost:3000,http://127.0.0.1:3000"
 
     @property
