@@ -8,7 +8,7 @@ from collections.abc import Sequence
 from typing import Annotated, Any, Literal, TypedDict
 
 from jsonschema import Draft202012Validator
-from langchain_core.messages import AIMessage, BaseMessage, SystemMessage, ToolMessage
+from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage, ToolMessage
 from langchain_core.tools import BaseTool
 from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.graph import END, START, StateGraph
@@ -16,6 +16,8 @@ from langgraph.graph.message import add_messages
 from langgraph.types import interrupt
 from pydantic import BaseModel, ValidationError
 
+from backend.app.core.constraints import extract_constraints, tighten_session_constraints
+from backend.app.core.safety import DIET_STRICTNESS, Diet, SafetyConstraints
 from backend.app.core.security import redact_secrets
 
 # Tools bound to the LLM. place_order is intentionally EXCLUDED so the model can NEVER place
@@ -43,7 +45,7 @@ SYSTEM_PROMPT = (
 )
 
 
-class GenieState(TypedDict):
+class GenieState(TypedDict, total=False):
     messages: Annotated[list[BaseMessage], add_messages]
     user_context: str
     tool_trace: list[dict[str, Any]]
@@ -52,6 +54,11 @@ class GenieState(TypedDict):
     confirm_decision: dict[str, Any] | None
     agent_steps: int
     repair_attempts: int
+    session_diet: str | None
+    session_allergens: list[str]
+    session_excluded_keywords: list[str]
+    session_budget_paise: int | None
+    extracted_constraints: dict[str, Any]
 
 
 def _extract_json_payload(raw_output: Any) -> dict[str, Any] | None:
@@ -152,6 +159,22 @@ def _validate_tool_args(
     return args, None
 
 
+def _parse_profile_from_context(user_context: str) -> SafetyConstraints:
+    diet: Diet = "veg"
+    allergens: tuple[str, ...] = ()
+    for part in user_context.split(";"):
+        if "=" not in part:
+            continue
+        k, v = part.split("=", 1)
+        key = k.strip().lower()
+        val = v.strip().lower()
+        if key == "diet" and val in DIET_STRICTNESS:
+            diet = val  # type: ignore[assignment]
+        elif key == "allergens" and val and val != "none":
+            allergens = tuple(a.strip() for a in val.split(",") if a.strip())
+    return SafetyConstraints(diet=diet, allergens=allergens)
+
+
 def build_genie_graph(
     *,
     model: Any,
@@ -169,15 +192,57 @@ def build_genie_graph(
     # Model NEVER sees or receives place_order.
     bound_model = model.bind_tools(model_tools)
 
+    def extract_constraints_node(state: GenieState) -> dict[str, Any]:
+        last_human = ""
+        for msg in reversed(state.get("messages") or []):
+            if isinstance(msg, HumanMessage) and isinstance(msg.content, str):
+                last_human = msg.content
+                break
+        profile = _parse_profile_from_context(state.get("user_context", ""))
+        prev_diet_raw = state.get("session_diet")
+        prev_diet: Diet | None = (
+            prev_diet_raw if prev_diet_raw in DIET_STRICTNESS else None  # type: ignore[assignment]
+        )
+        extracted = extract_constraints(last_human)
+        tightened = tighten_session_constraints(
+            profile=profile,
+            previous_diet=prev_diet,
+            previous_allergens=state.get("session_allergens") or (),
+            previous_excluded_keywords=state.get("session_excluded_keywords") or (),
+            previous_budget_paise=state.get("session_budget_paise"),
+            extracted=extracted,
+        )
+        summary = extracted.to_summary_dict()
+        summary["effective_diet"] = tightened.diet
+        summary["effective_allergens"] = list(tightened.allergens)
+        if tightened.excluded_keywords:
+            summary["effective_excluded_keywords"] = list(tightened.excluded_keywords)
+        if tightened.request_budget_paise is not None:
+            summary["effective_budget_rupees"] = tightened.request_budget_paise // 100
+        return {
+            "session_diet": tightened.diet,
+            "session_allergens": list(tightened.allergens),
+            "session_excluded_keywords": list(tightened.excluded_keywords),
+            "session_budget_paise": tightened.request_budget_paise,
+            "extracted_constraints": summary,
+        }
+
     async def agent_node(state: GenieState) -> dict[str, Any]:
-        sys_text = f"{SYSTEM_PROMPT}\nUser profile: {state.get('user_context', '')}"
-        messages: list[BaseMessage] = [SystemMessage(content=sys_text), *state["messages"]]
+        constraints_hint = json.dumps(state.get("extracted_constraints") or {}, ensure_ascii=False)
+        sys_text = (
+            f"{SYSTEM_PROMPT}\nUser profile: {state.get('user_context', '')}\n"
+            f"Active tightened constraints: {constraints_hint}"
+        )
+        messages: list[BaseMessage] = [
+            SystemMessage(content=sys_text),
+            *(state.get("messages") or []),
+        ]
         response = await bound_model.ainvoke(messages)
         steps = int(state.get("agent_steps") or 0) + 1
         return {"messages": [response], "agent_steps": steps}
 
     async def tools_node(state: GenieState) -> dict[str, Any]:
-        last_ai = _last_ai_message(state["messages"])
+        last_ai = _last_ai_message(state.get("messages") or [])
         if last_ai is None or not last_ai.tool_calls:
             return {}
 
@@ -262,6 +327,26 @@ def build_genie_graph(
                     ToolMessage(content=json.dumps(err_payload), tool_call_id=call_id, name=name)
                 )
                 continue
+
+            # Tighten tool args using persisted session constraints (never loosen).
+            sess_diet = state.get("session_diet")
+            if (
+                name == "search_restaurants"
+                and isinstance(sess_diet, str)
+                and sess_diet in DIET_STRICTNESS
+            ):
+                req_diet = validated_args.get("diet")
+                if not isinstance(req_diet, str) or DIET_STRICTNESS.get(
+                    sess_diet, -1
+                ) > DIET_STRICTNESS.get(req_diet, -1):
+                    validated_args["diet"] = sess_diet
+            if name == "preview_order":
+                sess_budget_paise = state.get("session_budget_paise")
+                if isinstance(sess_budget_paise, int) and sess_budget_paise > 0:
+                    cap_rupees = max(1, sess_budget_paise // 100)
+                    req_budget = validated_args.get("max_budget_rupees")
+                    if not isinstance(req_budget, int) or cap_rupees < req_budget:
+                        validated_args["max_budget_rupees"] = cap_rupees
 
             t0 = time.perf_counter()
             status = "ok"
@@ -397,7 +482,7 @@ def build_genie_graph(
         }
 
     def after_agent(state: GenieState) -> Literal["tools", "step_limit", "__end__"]:
-        last_ai = _last_ai_message(state["messages"])
+        last_ai = _last_ai_message(state.get("messages") or [])
         if last_ai is not None and last_ai.tool_calls:
             if int(state.get("agent_steps") or 0) >= max_steps:
                 return "step_limit"
@@ -410,13 +495,15 @@ def build_genie_graph(
         return "agent"
 
     builder: StateGraph[GenieState] = StateGraph(GenieState)
+    builder.add_node("extract_constraints", extract_constraints_node)
     builder.add_node("agent", agent_node)
     builder.add_node("tools", tools_node)
     builder.add_node("step_limit", step_limit_node)
     builder.add_node("confirm", confirm_node)
     builder.add_node("place", place_node)
 
-    builder.add_edge(START, "agent")
+    builder.add_edge(START, "extract_constraints")
+    builder.add_edge("extract_constraints", "agent")
     builder.add_conditional_edges("agent", after_agent)
     builder.add_conditional_edges("tools", after_tools)
     builder.add_edge("step_limit", END)

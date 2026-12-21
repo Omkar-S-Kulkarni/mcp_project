@@ -109,6 +109,7 @@ def _build_response(
         order=order_obj,
         cart=cart,
         llm_telemetry=llm_telemetry,
+        extracted_constraints=result.get("extracted_constraints"),
     )
 
 

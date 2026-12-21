@@ -51,3 +51,4 @@ class ChatResponse(BaseModel):
     order: OrderOut | None = None
     cart: CartOut
     llm_telemetry: LlmTelemetryOut | None = None
+    extracted_constraints: dict[str, Any] | None = None
