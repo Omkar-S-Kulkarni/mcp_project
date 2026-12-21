@@ -3,8 +3,8 @@
 **Agent: read after GUIDE.md. Update at the end of every prompt. Keep it under 150 lines; summarise old entries.**
 
 ## Now
-- Last completed prompt: P08 (Safety engine complete — 150 tests green incl. 36,000 exhaustive dish × diet/allergen checks!)
-- Next prompt: P09 (or complete P07 public deploy + P05 live OpenRouter run once user supplies keys/accounts)
+- Last completed prompt: P08 (Safety engine complete — 150 tests green) + **P05 live OpenRouter PASS verified** (`nvidia/nemotron-3.5-lightning:free`)
+- Next prompt: P09 (or complete P07 public deploy via `docs/deploy.md`)
 - App state: Full pure GUIDE §6 safety engine (`checkDish`, diet strictness lattice, `merge_constraints` tighten-only, expanded Indian allergen synonyms, fail-closed, `evaluate_order_financials` high-value + default/request budgets) wired across search, menu, add (with `safe_alternatives`), preview, and place; 8 hardened FastMCP tools at `/mcp`; LangGraph Genie agent + Next.js UI + Render/Neon/Vercel deploy kit.
 - Working on: -
 
@@ -31,7 +31,7 @@ DATABASE_URL, PORT, OPENROUTER_API_KEY, OPENROUTER_MODEL, OPENROUTER_BASE_URL, G
 | M1 | partial | Eval user/profile/hashed token, isolated carts & orders; signup/login next |
 | M2 | partial | Search (with auth `checkDish`), menu, cart, clock/open-hours, preview/place, simulator & cancel |
 | M3 | done (local) | All 8 exact MCP tools with input/output schemas, `structuredContent`, annotations, typed `isError`, 401 auth |
-| M4 | partial | LangGraph Genie + `interrupt()` Confirm button + `/chat` UI; live OpenRouter run pending key |
+| M4 | done (local) | Live OpenRouter (`nvidia/nemotron-3.5-lightning:free`) ran `"veg biryani under ₹300"` → preview (0 orders) → Confirm → 1 order placed (`₹228`, ETA `40m`) |
 | M5 | done (local) | Full GUIDE §6 engine: 36,000 exhaustive dish × diet/allergen checks, synonyms, fail closed, tighten-only merge, > ₹2,000 & budget rules, safe alternatives |
 | M6 | not started | 40 intents profiled |
 | G1 | partial | Visible tool trace panel with latency per step; SSE streaming next |
@@ -65,17 +65,17 @@ Location: `data/twiggy_genie_v1/`. 120 restaurants (`R001`–`R120`, 20/city, 8 
 | P08 | Wired `checkDish` into REST `GET /restaurants` (when authenticated), menu, cart add/update, preview, and place | All 5 enforcement points share one pure function |
 
 ## Known issues and open questions
-- **Action needed from user**:
-  1. Create public GitHub repo + Neon + Render + Vercel (`docs/deploy.md`) for live public URL check (P07).
-  2. Add `OPENROUTER_API_KEY` + `OPENROUTER_MODEL` to `.env` for live Genie chat (P05).
+- **Action needed from user**: create public GitHub repo + Neon + Render + Vercel (`docs/deploy.md`) for live public URL check (P07).
 - `InMemorySaver` resets paused chat threads if Render sleeps; migrate to Postgres checkpointer in agent hardening.
+- OpenRouter model benchmark (Dec 21, 2026): `nvidia/nemotron-3.5-lightning:free` (1.7s, clean tool call, selected) and `scaledown/toolcall-fast:free` (4.1s, backup) succeeded; `gemma-4-31b-it:free`, `gemma-4-26b-a4b-it:free`, `glm-5.3:free` returned HTTP 429 upstream.
 
 ## Eval history
 | Date | Model | Cases | Success | Violations | Avg tools | p50 latency | Notes |
 |---|---|---|---|---|---|---|---|
 
 ## Session log (newest first)
-- P08 | done | ruff + pyright + pytest (150 passed incl. 3,000×4 diet + 3,000×8 allergen + monotonicity property + synonym table), live API/MCP probe | - | pending commit
+- P05-live | done | Added user OpenRouter key to gitignored `.env`, benchmarked 5 free tool-calling models, selected `nvidia/nemotron-3.5-lightning:free`; live `"veg biryani under ₹300"` → 6 MCP calls → preview (`Rs 228`, `0` orders) → Confirm → `PLACED` (`1` order) | - | pending commit
+- P08 | done | ruff + pyright + pytest (150 passed incl. 3,000×4 diet + 3,000×8 allergen + monotonicity property + synonym table), live API/MCP probe | - | dd8c9b4
 - P07 | partial (deploy kit done; public deploy awaiting user accounts) | pytest (44 passed), Next.js build | Public deploy | d0d5f40
 - P06 | done | pytest (40 passed), live 8-tool MCP probe | - | 02b437c
 - P05 | partial (live LLM awaiting key) | pytest (38 passed), Next.js build, live MCP probe | OpenRouter key | f8136f1
