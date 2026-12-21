@@ -144,7 +144,54 @@ ORDER_LIFECYCLE_STAGES: tuple[str, ...] = (
     "DELIVERED",
 )
 CANCELLABLE_STATUSES: frozenset[str] = frozenset({"PLACED", "ACCEPTED"})
+TERMINAL_STATUSES: frozenset[str] = frozenset({"DELIVERED", "CANCELLED"})
 DEFAULT_STAGE_OFFSETS_SECONDS: tuple[int, ...] = (0, 15, 45, 90, 150)
+
+ALLOWED_TRANSITIONS: dict[str, frozenset[str]] = {
+    "PLACED": frozenset({"ACCEPTED", "CANCELLED"}),
+    "ACCEPTED": frozenset({"PREPARING", "CANCELLED"}),
+    "PREPARING": frozenset({"OUT_FOR_DELIVERY"}),
+    "OUT_FOR_DELIVERY": frozenset({"DELIVERED"}),
+    "DELIVERED": frozenset(),
+    "CANCELLED": frozenset(),
+}
+
+_STAGE_INDEX: dict[str, int] = {stage: idx for idx, stage in enumerate(ORDER_LIFECYCLE_STAGES)}
+
+
+def is_legal_transition(current_status: str, target_status: str) -> bool:
+    """Return True iff transitioning current_status -> target_status is allowed."""
+    return target_status in ALLOWED_TRANSITIONS.get(current_status, frozenset())
+
+
+def stage_index(status: str) -> int:
+    """Return ordinal position of a forward lifecycle stage, or -1 if non-linear."""
+    return _STAGE_INDEX.get(status, -1)
+
+
+def next_lifecycle_stage(current_status: str) -> str | None:
+    """Return the next forward lifecycle stage, or None for terminal/unknown states."""
+    idx = _STAGE_INDEX.get(current_status)
+    if idx is None or idx + 1 >= len(ORDER_LIFECYCLE_STAGES):
+        return None
+    return ORDER_LIFECYCLE_STAGES[idx + 1]
+
+
+def compute_remaining_eta_minutes(
+    *,
+    eta_minutes: int,
+    status: str,
+    placed_at: datetime,
+    now: datetime,
+) -> int:
+    """Compute remaining delivery ETA in whole minutes based on elapsed time and status."""
+    if status in TERMINAL_STATUSES:
+        return 0
+    start = placed_at if placed_at.tzinfo is not None else placed_at.replace(tzinfo=UTC)
+    current = now if now.tzinfo is not None else now.replace(tzinfo=UTC)
+    elapsed_minutes = max(0.0, (current - start).total_seconds()) / 60.0
+    remaining = math.ceil(eta_minutes - elapsed_minutes)
+    return max(1, min(eta_minutes, remaining))
 
 
 def parse_stage_offsets(raw: str) -> tuple[int, ...]:

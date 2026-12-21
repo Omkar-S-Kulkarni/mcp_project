@@ -82,6 +82,7 @@ class OrderOut(BaseModel):
     delivery_fee_paise: int
     total_paise: int
     eta_minutes: int
+    remaining_eta_minutes: int | None = None
     eta_breakdown: EtaBreakdownOut | None = None
     high_value_confirmed: bool
     placed_at: datetime
@@ -89,3 +90,7 @@ class OrderOut(BaseModel):
     cancelled_at: datetime | None
     items: list[OrderItemOut]
     events: list[OrderEventOut]
+
+
+class AdvanceOrderRequest(BaseModel):
+    target_status: str | None = Field(default=None, max_length=32)

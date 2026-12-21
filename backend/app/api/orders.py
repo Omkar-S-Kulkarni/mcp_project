@@ -14,6 +14,7 @@ from backend.app.api.auth import get_current_user
 from backend.app.api.clock import get_clock
 from backend.app.db.session import get_db
 from backend.app.schemas.order import (
+    AdvanceOrderRequest,
     OrderOut,
     OrderPreviewOut,
     OrderPreviewRequest,
@@ -21,6 +22,7 @@ from backend.app.schemas.order import (
 )
 from backend.app.services.auth import AuthenticatedUser
 from backend.app.services.orders import (
+    advance_order,
     cancel_order,
     get_order_status,
     list_orders,
@@ -86,6 +88,24 @@ def get_single_order(
     clock: Annotated[Callable[[], datetime], Depends(get_clock)],
 ) -> OrderOut:
     return get_order_status(db, user, order_id, now=clock())
+
+
+@router.post("/{order_id}/advance", response_model=OrderOut)
+def advance_single_order(
+    order_id: str,
+    user: Annotated[AuthenticatedUser, Depends(get_current_user)],
+    db: Annotated[Session, Depends(get_db)],
+    clock: Annotated[Callable[[], datetime], Depends(get_clock)],
+    body: AdvanceOrderRequest | None = None,
+) -> OrderOut:
+    """Dev-only endpoint to fast-forward an order along legal lifecycle transitions."""
+    return advance_order(
+        db,
+        user,
+        order_id,
+        target_status=body.target_status if body else None,
+        now=clock(),
+    )
 
 
 @router.post("/{order_id}/cancel", response_model=OrderOut)

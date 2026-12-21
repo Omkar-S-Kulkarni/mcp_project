@@ -480,7 +480,8 @@ def place_order(
 @mcp.tool(
     name="track_order",
     description=(
-        "Track an order belonging to the authenticated user. Advances simulated lifecycle "
+        "Track an order belonging to the authenticated user. Returns current state, "
+        "event history, and remaining ETA in minutes. Advances simulated lifecycle "
         "status based on elapsed time (PLACED -> ACCEPTED -> PREPARING -> OUT_FOR_DELIVERY -> DELIVERED)."
     ),
     annotations=ToolAnnotations(
@@ -509,7 +510,7 @@ def track_order(
     name="cancel_order",
     description=(
         "Cancel an order belonging to the authenticated user. "
-        "Allowed only when the order status is PLACED or ACCEPTED."
+        "Allowed only when the order status is PLACED or ACCEPTED. Idempotent if already CANCELLED."
     ),
     annotations=ToolAnnotations(
         readOnlyHint=False,

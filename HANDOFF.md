@@ -3,9 +3,9 @@
 **Agent: read after GUIDE.md. Update at the end of every prompt. Keep it under 150 lines; summarise old entries.**
 
 ## Now
-- Last completed prompt: P11 (Opening hours — 204 tests green, web build green, live IST clock probe verified)
-- Next prompt: P12 (or complete P07 public deploy via `docs/deploy.md`)
-- App state: Shared injectable IST clock (`api/clock.py` + MCP `set_mcp_clock`) enforced at search (hide/flag `is_open_now`), menu, cart add/update (qty>0), preview, and place (including overnight `18:00-02:00`); profile/city/explicit location resolver & ETA breakdown; unified search filters + inline dishes + explainable ranking; full GUIDE §6 safety engine; 8 hardened FastMCP tools at `/mcp`; LangGraph Genie agent (`nvidia/nemotron-3.5-lightning:free`) + Next.js UI + Render/Neon/Vercel deploy kit.
+- Last completed prompt: P12 (Lifecycle, tracking, cancel — 208 tests green, live restart probe verified)
+- Next prompt: P13 (or complete P07 public deploy via `docs/deploy.md`)
+- App state: Monotonic timestamp-based lifecycle simulator, `ALLOWED_TRANSITIONS` state machine (`ILLEGAL_TRANSITION`), dev-only `POST /orders/{id}/advance`, idempotent cancel (`PLACED`/`ACCEPTED`), `track_order` with state/events/`remaining_eta_minutes`; shared injectable IST clock across search/menu/cart/orders; location resolver & ETA breakdown; unified search + inline dishes; full GUIDE §6 safety engine; 8 hardened FastMCP tools at `/mcp`; LangGraph Genie agent (`nvidia/nemotron-3.5-lightning:free`) + Next.js UI + Render/Neon/Vercel deploy kit.
 - Working on: -
 
 ## Run it
@@ -14,13 +14,13 @@
 - Run API + MCP: `uv run uvicorn backend.app.api.main:app --reload --port 8000` (MCP at `http://localhost:8000/mcp`)
 - Run Web UI: `cd web && npm run dev` (`http://localhost:3000` and `http://localhost:3000/chat`)
 - Lint / format / typecheck: `uv run ruff check .`, `uv run ruff format --check .`, `uv run pyright`, `cd web && npm run lint && npx tsc --noEmit && npm run build`
-- Tests: `uv run pytest -v` (204 passed)
+- Tests: `uv run pytest -v` (208 passed)
 - Dataset report (P01): `uv run python -m backend.app.services.dataset_report`
 
 ## Deployed
 - API / MCP URL: not deployed yet (follow `docs/deploy.md`)
 - Web URL: not deployed yet (follow `docs/deploy.md`)
-- Repo: local git (`main` branch, no remote yet)
+- Repo: `https://github.com/Omkar-S-Kulkarni/mcp_project.git` (`main` branch, pushed through `P11`)
 
 ## Environment variables (names only, never values)
 DATABASE_URL, PORT, OPENROUTER_API_KEY, OPENROUTER_MODEL, OPENROUTER_BASE_URL, GROQ_API_KEY, GROQ_MODEL, GROQ_BASE_URL, LLM_MODE, APP_ENV, LOG_LEVEL, TIMEZONE, DEFAULT_MINUTES_PER_KM, DELIVERY_FEE_PAISE, HIGH_VALUE_THRESHOLD_PAISE, CONFIRMATION_TTL_SECONDS, ORDER_STAGE_SECONDS, TOKEN_PEPPER, EVAL_TOKEN_RATE_LIMIT, EVAL_TOKEN_RATE_WINDOW_SECONDS, NEXT_PUBLIC_API_URL, CORS_ORIGINS, CORS_ORIGIN_REGEX, MCP_SERVER_URL
@@ -66,6 +66,7 @@ Location: `data/twiggy_genie_v1/`. 120 restaurants (`R001`–`R120`, 20/city, 8 
 | P09 | Pure `core/search.py` (`tokenize_dish_query`, `score_and_explain`), unified `SearchParams`/`search_restaurants` with batch dish query, inline top-3 `matching_dishes`, `include_description_in_search=False` on MCP | One tool call usually suffices; zero N+1; blocks description prompt-injection leaks |
 | P10 | Pure `CITY_COORDS`, `resolve_user_location` (request → profile → target city center → fallback), `compute_eta_breakdown` (`prep + round(haversine_km * rate)`), shared `EtaBreakdownOut`, clear `unknown_city_message`, UI preview breakdown | Single ETA formula across REST/MCP/orders/UI; sensible cross-city ETAs; explicit unknown-city UX |
 | P11 | Shared `api/clock.py` `get_clock` + MCP `set_mcp_clock`, `is_open_now` + `open_status_reason` on search/menu, `is_restaurant_open_now` enforced in cart add/update (qty>0), preview, and place | Consistent IST & overnight rules everywhere; deterministic 24/7 tests; closing mid-checkout blocks order |
+| P12 | Pure `ALLOWED_TRANSITIONS` + `is_legal_transition` + `compute_remaining_eta_minutes`, monotonic `_sync_order_lifecycle`, dev-only `POST /orders/{id}/advance` (403 in prod), idempotent `cancel_order` | All 5 states, zero illegal skips/reversals, survives restart, clean `track_order` history + remaining ETA |
 
 ## Known issues and open questions
 - **Action needed from user**: create public GitHub repo + Neon + Render + Vercel (`docs/deploy.md`) for live public URL check (P07).
@@ -77,7 +78,8 @@ Location: `data/twiggy_genie_v1/`. 120 restaurants (`R001`–`R120`, 20/city, 8 
 |---|---|---|---|---|---|---|---|
 
 ## Session log (newest first)
-- P11 | done | Shared injectable IST clock across REST+MCP search (hide/flag), menu, cart add/update, preview, place; 204 tests (incl. 18 boundary-minute & mid-checkout close tests), web build green, live probe (111/99/12/0 open counts, REST+MCP 409 CLOSED) | - | pending commit
+- P12 | done | Legal transition matrix, monotonic simulator, dev-only fast-forward, idempotent cancel, `remaining_eta_minutes`, 208 tests green, live restart + MCP probe verified | - | pending commit
+- P11 | done | Shared injectable IST clock across REST+MCP search (hide/flag), menu, cart add/update, preview, place; 204 tests (incl. 18 boundary-minute & mid-checkout close tests), web build green, live probe (111/99/12/0 open counts, REST+MCP 409 CLOSED) | - | 9e7bdd1
 - P10 | done | Pure location resolver + haversine ETA breakdown + cross-city fallback + unknown city message across REST/MCP/orders/web; 183 tests passed (incl. 5 hand-computed ETAs), web build green, live probe (3,399B MCP payload) | - | 2cfbe18
 - P09 | done | Unified REST+MCP search filters, batch dish query, explainable ranking, pagination, inline top-3 dishes, 173 tests (incl. 19 brute-force dataset parity cases), live API+MCP probe (2,905B payload, zero description leak) | - | cedafbd
 - P05-live | done | Added user OpenRouter key to gitignored `.env`, benchmarked 5 free tool-calling models, selected `nvidia/nemotron-3.5-lightning:free`; live `"veg biryani under ₹300"` → 6 MCP calls → preview (`Rs 228`, `0` orders) → Confirm → `PLACED` (`1` order) | - | 7782a29

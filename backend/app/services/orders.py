@@ -11,15 +11,21 @@ from sqlalchemy.orm import Session
 
 from backend.app.config import get_settings
 from backend.app.core.commerce import (
+    ALLOWED_TRANSITIONS,
     CANCELLABLE_STATUSES,
+    TERMINAL_STATUSES,
     EtaBreakdown,
     ResolvedLocation,
     compute_cart_hash,
     compute_eta_breakdown,
+    compute_remaining_eta_minutes,
+    is_legal_transition,
     is_restaurant_open_now,
+    next_lifecycle_stage,
     parse_stage_offsets,
     resolve_user_location,
     simulated_order_events,
+    stage_index,
     unknown_city_message,
 )
 from backend.app.core.errors import AppError
@@ -186,7 +192,11 @@ def _to_eta_breakdown_out(breakdown: EtaBreakdown) -> EtaBreakdownOut:
 
 
 def _build_order_out(
-    session: Session, order: Order, *, eta_breakdown: EtaBreakdownOut | None = None
+    session: Session,
+    order: Order,
+    *,
+    now: datetime | None = None,
+    eta_breakdown: EtaBreakdownOut | None = None,
 ) -> OrderOut:
     restaurant = session.get(Restaurant, order.restaurant_id)
     restaurant_name = restaurant.name if restaurant else order.restaurant_id
@@ -204,6 +214,13 @@ def _build_order_out(
         OrderEventOut(status=ev.status, note=ev.note, occurred_at=_ensure_utc(ev.occurred_at))
         for ev in sorted(order.events, key=lambda oe: oe.occurred_at)
     ]
+    effective_now = now if now is not None else datetime.now(UTC)
+    remaining_eta = compute_remaining_eta_minutes(
+        eta_minutes=order.eta_minutes,
+        status=order.status,
+        placed_at=_ensure_utc(order.placed_at),
+        now=effective_now,
+    )
     return OrderOut(
         order_id=order.id,
         confirmation_id=order.confirmation_id,
@@ -215,6 +232,7 @@ def _build_order_out(
         delivery_fee_paise=order.delivery_fee_paise,
         total_paise=order.total_paise,
         eta_minutes=order.eta_minutes,
+        remaining_eta_minutes=remaining_eta,
         eta_breakdown=eta_breakdown,
         high_value_confirmed=order.high_value_confirmed,
         placed_at=_ensure_utc(order.placed_at),
@@ -566,7 +584,7 @@ def place_order(
 
     session.commit()
     session.refresh(order)
-    return _build_order_out(session, order, eta_breakdown=eta_breakdown_out)
+    return _build_order_out(session, order, now=current, eta_breakdown=eta_breakdown_out)
 
 
 _STAGE_NOTES: dict[str, str] = {
@@ -579,8 +597,8 @@ _STAGE_NOTES: dict[str, str] = {
 
 
 def _sync_order_lifecycle(session: Session, order: Order, now: datetime) -> None:
-    """Advance timestamp-based order status and persist any missing OrderEvent rows."""
-    if order.status == "CANCELLED":
+    """Advance timestamp-based order status monotonically and persist missing OrderEvent rows."""
+    if order.status in TERMINAL_STATUSES:
         return
     offsets = parse_stage_offsets(get_settings().order_stage_seconds)
     reached = simulated_order_events(
@@ -603,7 +621,7 @@ def _sync_order_lifecycle(session: Session, order: Order, now: datetime) -> None
             order.events.append(ev)
             changed = True
     latest_stage, latest_time = reached[-1]
-    if order.status != latest_stage:
+    if stage_index(latest_stage) > stage_index(order.status):
         order.status = latest_stage
         order.updated_at = latest_time
         changed = True
@@ -624,7 +642,7 @@ def list_orders(
     ).all()
     for order in orders:
         _sync_order_lifecycle(session, order, current)
-    return [_build_order_out(session, o) for o in orders]
+    return [_build_order_out(session, o, now=current) for o in orders]
 
 
 def get_order_status(
@@ -644,7 +662,85 @@ def get_order_status(
             fix_hint="Check the order id or list your orders via GET /orders.",
         )
     _sync_order_lifecycle(session, order, current)
-    return _build_order_out(session, order)
+    return _build_order_out(session, order, now=current)
+
+
+def advance_order(
+    session: Session,
+    user: AuthenticatedUser,
+    order_id: str,
+    *,
+    target_status: str | None = None,
+    now: datetime | None = None,
+) -> OrderOut:
+    """Dev-only fast-forward to the next legal stage (or explicit legal target_status)."""
+    settings = get_settings()
+    if settings.app_env.strip().lower() == "production":
+        raise AppError(
+            code="FORBIDDEN",
+            message="Order fast-forward is disabled in production.",
+            status_code=403,
+            fix_hint="Wait for timestamp-based lifecycle progression instead.",
+        )
+
+    current = now if now is not None else datetime.now(UTC)
+    order = session.scalar(select(Order).where(Order.id == order_id, Order.user_id == user.user_id))
+    if order is None:
+        raise AppError(
+            code="NOT_FOUND",
+            message=f"Order '{order_id}' not found.",
+            status_code=404,
+            fix_hint="Check the order id before advancing.",
+        )
+    _sync_order_lifecycle(session, order, current)
+
+    requested = (
+        target_status.strip().upper()
+        if target_status is not None and target_status.strip()
+        else next_lifecycle_stage(order.status)
+    )
+    if requested is None or not is_legal_transition(order.status, requested):
+        allowed = sorted(ALLOWED_TRANSITIONS.get(order.status, frozenset()))
+        raise AppError(
+            code="ILLEGAL_TRANSITION",
+            message=(
+                f"Cannot transition order '{order_id}' from '{order.status}' "
+                f"to '{requested or 'NONE'}'."
+            ),
+            status_code=409,
+            fix_hint=(
+                f"Allowed next states from '{order.status}': {', '.join(allowed)}."
+                if allowed
+                else f"Order is in terminal state '{order.status}' and cannot transition."
+            ),
+            details={
+                "current_status": order.status,
+                "target_status": requested,
+                "allowed_next": allowed,
+            },
+        )
+
+    if requested == "CANCELLED":
+        return cancel_order(
+            session, user, order_id, reason="Fast-forwarded to cancelled", now=current
+        )
+
+    existing_statuses = {ev.status for ev in order.events}
+    order.status = requested
+    order.updated_at = current
+    if requested not in existing_statuses:
+        ev = OrderEvent(
+            id=str(uuid4()),
+            order_id=order.id,
+            status=requested,
+            note=f"{_STAGE_NOTES.get(requested, requested)} (dev fast-forward)",
+            occurred_at=current,
+        )
+        session.add(ev)
+        order.events.append(ev)
+    session.commit()
+    session.refresh(order)
+    return _build_order_out(session, order, now=current)
 
 
 def cancel_order(
@@ -655,7 +751,7 @@ def cancel_order(
     reason: str | None = None,
     now: datetime | None = None,
 ) -> OrderOut:
-    """Cancel an order belonging to the user only when status is PLACED or ACCEPTED."""
+    """Idempotently cancel an order belonging to the user while in PLACED or ACCEPTED."""
     current = now if now is not None else datetime.now(UTC)
     order = session.scalar(select(Order).where(Order.id == order_id, Order.user_id == user.user_id))
     if order is None:
@@ -665,6 +761,10 @@ def cancel_order(
             status_code=404,
             fix_hint="Check the order id before cancelling.",
         )
+    # Idempotent cancel: repeating cancel on an already-cancelled order returns it unchanged.
+    if order.status == "CANCELLED":
+        return _build_order_out(session, order, now=current)
+
     _sync_order_lifecycle(session, order, current)
     if order.status not in CANCELLABLE_STATUSES:
         raise AppError(
@@ -691,4 +791,4 @@ def cancel_order(
     order.events.append(ev)
     session.commit()
     session.refresh(order)
-    return _build_order_out(session, order)
+    return _build_order_out(session, order, now=current)

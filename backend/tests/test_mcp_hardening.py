@@ -312,20 +312,28 @@ def test_all_eight_mcp_tools_schemas_annotations_and_typed_errors(
             assert tracked.structured_content is not None
             assert tracked.structured_content["order_id"] == order_id
 
-            # 8. cancel_order succeeds in PLACED; second cancel fails CANNOT_CANCEL.
+            # 8. cancel_order succeeds in PLACED; repeating cancel is idempotent (P12).
             cancelled = await client.call_tool(
                 "cancel_order", {"order_id": order_id, "reason": "Test cancel"}
             )
             assert not cancelled.is_error
             assert cancelled.structured_content is not None
             assert cancelled.structured_content["status"] == "CANCELLED"
+            assert cancelled.structured_content["remaining_eta_minutes"] == 0
 
             again = await client.call_tool(
                 "cancel_order", {"order_id": order_id}, raise_on_error=False
             )
-            assert again.is_error is True
-            again_payload: dict[str, Any] = json.loads(again.content[0].text)  # type: ignore[union-attr]
-            assert again_payload["code"] == "CANNOT_CANCEL"
+            assert again.is_error is False
+            assert again.structured_content is not None
+            assert again.structured_content["status"] == "CANCELLED"
+            assert (
+                again.structured_content["cancelled_at"]
+                == cancelled.structured_content["cancelled_at"]
+            )
+            assert len(again.structured_content["events"]) == len(
+                cancelled.structured_content["events"]
+            )
 
         # User B cannot track or cancel User A's order via MCP.
         transport_b = StreamableHttpTransport(
