@@ -3,9 +3,9 @@
 **Agent: read after GUIDE.md. Update at the end of every prompt. Keep it under 150 lines; summarise old entries.**
 
 ## Now
-- Last completed prompt: P09 (Search and filters — 173 tests green, live API + MCP probe verified)
-- Next prompt: P10 (or complete P07 public deploy via `docs/deploy.md`)
-- App state: Unified search service shared by REST `GET /restaurants` and MCP `search_restaurants` (cuisine, tighten-only diet, dish keyword, min/max price, rating, spice 0–5, max ETA, pagination, `has_more`, explainable `rank_score`/`rank_reason`, inline top-3 `matching_dishes`, batch dish fetch, no description leak on MCP); full GUIDE §6 safety engine; 8 hardened FastMCP tools at `/mcp`; LangGraph Genie agent (`nvidia/nemotron-3.5-lightning:free`) + Next.js UI + Render/Neon/Vercel deploy kit.
+- Last completed prompt: P10 (Location and ETA — 183 tests green, web build green, live API + MCP probe verified)
+- Next prompt: P11 (or complete P07 public deploy via `docs/deploy.md`)
+- App state: Profile/city/explicit location resolver (`CITY_COORDS`, cross-city center fallback, clear unknown-city messages), haversine + ETA breakdown across REST, MCP, order preview/place, and web UI; unified search filters + inline dishes + explainable ranking; full GUIDE §6 safety engine; 8 hardened FastMCP tools at `/mcp`; LangGraph Genie agent (`nvidia/nemotron-3.5-lightning:free`) + Next.js UI + Render/Neon/Vercel deploy kit.
 - Working on: -
 
 ## Run it
@@ -14,7 +14,7 @@
 - Run API + MCP: `uv run uvicorn backend.app.api.main:app --reload --port 8000` (MCP at `http://localhost:8000/mcp`)
 - Run Web UI: `cd web && npm run dev` (`http://localhost:3000` and `http://localhost:3000/chat`)
 - Lint / format / typecheck: `uv run ruff check .`, `uv run ruff format --check .`, `uv run pyright`, `cd web && npm run lint && npx tsc --noEmit && npm run build`
-- Tests: `uv run pytest -v` (173 passed)
+- Tests: `uv run pytest -v` (183 passed)
 - Dataset report (P01): `uv run python -m backend.app.services.dataset_report`
 
 ## Deployed
@@ -64,6 +64,7 @@ Location: `data/twiggy_genie_v1/`. 120 restaurants (`R001`–`R120`, 20/city, 8 
 | P08 | `DIET_STRICTNESS` lattice + `merge_constraints` tighten-only + `evaluate_order_financials` + `safe_alternatives` on blocked cart adds | Enforces every GUIDE §6 rule in one pure module |
 | P08 | Wired `checkDish` into REST `GET /restaurants` (when authenticated), menu, cart add/update, preview, and place | All 5 enforcement points share one pure function |
 | P09 | Pure `core/search.py` (`tokenize_dish_query`, `score_and_explain`), unified `SearchParams`/`search_restaurants` with batch dish query, inline top-3 `matching_dishes`, `include_description_in_search=False` on MCP | One tool call usually suffices; zero N+1; blocks description prompt-injection leaks |
+| P10 | Pure `CITY_COORDS`, `resolve_user_location` (request → profile → target city center → fallback), `compute_eta_breakdown` (`prep + round(haversine_km * rate)`), shared `EtaBreakdownOut`, clear `unknown_city_message`, UI preview breakdown | Single ETA formula across REST/MCP/orders/UI; sensible cross-city ETAs; explicit unknown-city UX |
 
 ## Known issues and open questions
 - **Action needed from user**: create public GitHub repo + Neon + Render + Vercel (`docs/deploy.md`) for live public URL check (P07).
@@ -75,7 +76,8 @@ Location: `data/twiggy_genie_v1/`. 120 restaurants (`R001`–`R120`, 20/city, 8 
 |---|---|---|---|---|---|---|---|
 
 ## Session log (newest first)
-- P09 | done | Unified REST+MCP search filters, batch dish query, explainable ranking, pagination, inline top-3 dishes, 173 tests (incl. 19 brute-force dataset parity cases), live API+MCP probe (2,905B payload, zero description leak) | - | pending commit
+- P10 | done | Pure location resolver + haversine ETA breakdown + cross-city fallback + unknown city message across REST/MCP/orders/web; 183 tests passed (incl. 5 hand-computed ETAs), web build green, live probe (3,399B MCP payload) | - | pending commit
+- P09 | done | Unified REST+MCP search filters, batch dish query, explainable ranking, pagination, inline top-3 dishes, 173 tests (incl. 19 brute-force dataset parity cases), live API+MCP probe (2,905B payload, zero description leak) | - | cedafbd
 - P05-live | done | Added user OpenRouter key to gitignored `.env`, benchmarked 5 free tool-calling models, selected `nvidia/nemotron-3.5-lightning:free`; live `"veg biryani under ₹300"` → 6 MCP calls → preview (`Rs 228`, `0` orders) → Confirm → `PLACED` (`1` order) | - | 7782a29
 - P08 | done | ruff + pyright + pytest (150 passed incl. 3,000×4 diet + 3,000×8 allergen + monotonicity property + synonym table), live API/MCP probe | - | dd8c9b4
 - P07 | partial (deploy kit done; public deploy awaiting user accounts) | pytest (44 passed), Next.js build | Public deploy | d0d5f40

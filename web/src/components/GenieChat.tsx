@@ -329,6 +329,11 @@ export function GenieChat() {
                 {pendingPreview.restaurant_name} ({pendingPreview.restaurant_id}) ·{" "}
                 {pendingPreview.delivery_address}
               </p>
+              {pendingPreview.eta_breakdown && (
+                <p className="mt-1 text-xs text-zinc-600 dark:text-zinc-400">
+                  ETA breakdown: {pendingPreview.eta_breakdown.summary}
+                </p>
+              )}
               <ul className="mt-3 space-y-1 text-sm">
                 {pendingPreview.items.map((item) => (
                   <li key={item.dish_id} className="flex justify-between">

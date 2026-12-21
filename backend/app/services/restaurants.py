@@ -9,7 +9,14 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from backend.app.config import get_settings
-from backend.app.core.commerce import compute_eta_minutes, is_restaurant_open_now
+from backend.app.core.commerce import (
+    EtaBreakdown,
+    ResolvedLocation,
+    compute_eta_breakdown,
+    is_restaurant_open_now,
+    resolve_user_location,
+    unknown_city_message,
+)
 from backend.app.core.safety import (
     Diet,
     DishSafetyInput,
@@ -19,6 +26,7 @@ from backend.app.core.safety import (
 )
 from backend.app.core.search import score_and_explain, tokenize_dish_query
 from backend.app.db.models import Dish, Profile, Restaurant
+from backend.app.schemas.eta import EtaBreakdownOut
 from backend.app.schemas.restaurant import DishMatchOut, RestaurantListResponse, RestaurantOut
 
 
@@ -42,19 +50,26 @@ class SearchParams:
     include_description_in_search: bool = True
 
 
-def _resolve_user_coords(
+def _resolve_location(
     session: Session,
     user_id: str | None,
     explicit_coords: tuple[float, float] | None,
-) -> tuple[float, float] | None:
-    if explicit_coords is not None:
-        return explicit_coords
-    if user_id is None:
-        return None
-    profile = session.scalar(select(Profile).where(Profile.user_id == user_id))
-    if profile is not None and profile.lat is not None and profile.lng is not None:
-        return (profile.lat, profile.lng)
-    return None
+    target_city: str | None,
+) -> ResolvedLocation:
+    profile_coords: tuple[float, float] | None = None
+    profile_city: str | None = None
+    if user_id is not None:
+        profile = session.scalar(select(Profile).where(Profile.user_id == user_id))
+        if profile is not None:
+            profile_city = profile.city
+            if profile.lat is not None and profile.lng is not None:
+                profile_coords = (profile.lat, profile.lng)
+    return resolve_user_location(
+        explicit_coords=explicit_coords,
+        profile_coords=profile_coords,
+        profile_city=profile_city,
+        target_city=target_city,
+    )
 
 
 def search_restaurants(
@@ -96,7 +111,23 @@ def search_restaurants(
     )
     min_paise = params.min_price_rupees * 100 if params.min_price_rupees is not None else None
     max_paise = params.max_price_rupees * 100 if params.max_price_rupees is not None else None
-    resolved_coords = _resolve_user_coords(session, user_id, user_coords)
+    cities = list(
+        session.scalars(select(Restaurant.city).distinct().order_by(Restaurant.city.asc())).all()
+    )
+    known_cities = {c.lower() for c in cities}
+    if params.city and params.city.strip() and params.city.strip().lower() not in known_cities:
+        return RestaurantListResponse(
+            items=[],
+            total=0,
+            limit=params.limit,
+            offset=params.offset,
+            has_more=False,
+            cities=cities,
+            location_used=None,
+            note=unknown_city_message(params.city),
+        )
+
+    location = _resolve_location(session, user_id, user_coords, params.city)
 
     stmt = select(Restaurant)
     if params.city and params.city.strip():
@@ -142,6 +173,7 @@ def search_restaurants(
     for rest in restaurants:
         matched_dishes: list[DishMatchOut] = []
         best_eta: int | None = None
+        best_eta_breakdown: EtaBreakdown | None = None
         min_price: int | None = None
         if has_dish_filter or params.max_matching_dishes > 0:
             dishes = dishes_by_restaurant.get(rest.id, [])
@@ -172,17 +204,21 @@ def search_restaurants(
                     name_lower = dish.name.lower()
                     if not all(tok in name_lower for tok in dish_tokens):
                         continue
-                eta = compute_eta_minutes(
+                breakdown = compute_eta_breakdown(
                     max_prep_minutes=dish.prep_minutes,
                     restaurant_coords=(rest.lat, rest.lng),
-                    user_coords=resolved_coords,
+                    user_coords=location.coords,
                     minutes_per_km=settings.default_minutes_per_km,
+                    location_source=location.source,
+                    location_label=location.label,
                 )
+                eta = breakdown.eta_minutes
                 if params.max_eta_minutes is not None and eta > params.max_eta_minutes:
                     continue
 
                 if best_eta is None or eta < best_eta:
                     best_eta = eta
+                    best_eta_breakdown = breakdown
                 if min_price is None or dish.price_paise < min_price:
                     min_price = dish.price_paise
                 matched_dishes.append(
@@ -210,6 +246,20 @@ def search_restaurants(
             min_price_paise=min_price,
             has_dish_query=has_raw_dish_query,
         )
+        eta_breakdown_out = (
+            EtaBreakdownOut(
+                eta_minutes=best_eta_breakdown.eta_minutes,
+                prep_minutes=best_eta_breakdown.prep_minutes,
+                distance_km=best_eta_breakdown.distance_km,
+                minutes_per_km=best_eta_breakdown.minutes_per_km,
+                travel_minutes=best_eta_breakdown.travel_minutes,
+                location_source=best_eta_breakdown.location_source,
+                location_label=best_eta_breakdown.location_label,
+                summary=best_eta_breakdown.summary,
+            )
+            if best_eta_breakdown is not None
+            else None
+        )
         out = RestaurantOut(
             id=rest.id,
             name=rest.name,
@@ -223,6 +273,7 @@ def search_restaurants(
             is_open=rest.is_open,
             price_band=rest.price_band,
             estimated_eta_minutes=best_eta,
+            eta_breakdown=eta_breakdown_out,
             matching_safe_dishes=len(matched_dishes),
             min_matching_price_paise=min_price,
             rank_score=score,
@@ -234,9 +285,12 @@ def search_restaurants(
     ranked.sort(key=lambda entry: (-entry[0], entry[1]))
     total = len(ranked)
     page = [entry[2] for entry in ranked[params.offset : params.offset + params.limit]]
-    cities = list(
-        session.scalars(select(Restaurant.city).distinct().order_by(Restaurant.city.asc())).all()
-    )
+    note = None
+    if not page:
+        city_hint = f" in {params.city.strip()}" if params.city and params.city.strip() else ""
+        note = (
+            f"No restaurants matched{city_hint}. Try loosening price, dish, spice, or ETA filters."
+        )
 
     return RestaurantListResponse(
         items=page,
@@ -245,6 +299,8 @@ def search_restaurants(
         offset=params.offset,
         has_more=(params.offset + len(page)) < total,
         cities=cities,
+        location_used=location.label,
+        note=note,
     )
 
 

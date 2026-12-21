@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from backend.app.schemas.eta import EtaBreakdownOut
+
 
 class DishMatchOut(BaseModel):
     id: str
@@ -32,6 +34,7 @@ class RestaurantOut(BaseModel):
     is_open: bool
     price_band: int
     estimated_eta_minutes: int | None = None
+    eta_breakdown: EtaBreakdownOut | None = None
     matching_safe_dishes: int = 0
     min_matching_price_paise: int | None = None
     rank_score: float = 0.0
@@ -46,3 +49,5 @@ class RestaurantListResponse(BaseModel):
     offset: int
     has_more: bool = False
     cities: list[str]
+    location_used: str | None = None
+    note: str | None = None

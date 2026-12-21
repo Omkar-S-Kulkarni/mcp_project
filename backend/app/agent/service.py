@@ -103,9 +103,14 @@ def _build_response(
     reply = ""
     if preview_obj is not None:
         total_rs = preview_obj.total_paise / 100
+        eta_text = (
+            preview_obj.eta_breakdown.summary
+            if preview_obj.eta_breakdown is not None
+            else f"{preview_obj.eta_minutes} min"
+        )
         reply = (
             f"I prepared your order from {preview_obj.restaurant_name} "
-            f"(Total: ₹{total_rs:.2f}, ETA: {preview_obj.eta_minutes} min). "
+            f"(Total: ₹{total_rs:.2f}, ETA: {eta_text}). "
             "Review the preview and click Confirm to place your order."
         )
     else:

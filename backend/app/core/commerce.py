@@ -6,8 +6,135 @@ import hashlib
 import json
 import math
 from collections.abc import Sequence
+from dataclasses import dataclass
 from datetime import UTC, datetime, time, timedelta
+from typing import Literal
 from zoneinfo import ZoneInfo
+
+# Canonical city-center coordinates for the 6 dataset cities.
+CITY_COORDS: dict[str, tuple[float, float]] = {
+    "bengaluru": (12.9716, 77.5946),
+    "chennai": (13.0827, 80.2707),
+    "delhi": (28.6139, 77.2090),
+    "hyderabad": (17.3850, 78.4867),
+    "mumbai": (19.0760, 72.8777),
+    "pune": (18.5204, 73.8567),
+}
+SUPPORTED_CITY_NAMES: tuple[str, ...] = (
+    "Bengaluru",
+    "Chennai",
+    "Delhi",
+    "Hyderabad",
+    "Mumbai",
+    "Pune",
+)
+
+LocationSource = Literal["request_coords", "profile_coords", "city_center", "fallback"]
+
+
+@dataclass(frozen=True)
+class ResolvedLocation:
+    coords: tuple[float, float] | None
+    source: LocationSource
+    label: str
+
+
+@dataclass(frozen=True)
+class EtaBreakdown:
+    eta_minutes: int
+    prep_minutes: int
+    distance_km: float | None
+    minutes_per_km: float
+    travel_minutes: int
+    location_source: LocationSource
+    location_label: str
+    summary: str
+
+
+def lookup_city_coords(city: str | None) -> tuple[float, float] | None:
+    """Return canonical city-center (lat, lng) for a supported city, or None."""
+    if not city or not city.strip():
+        return None
+    return CITY_COORDS.get(city.strip().lower())
+
+
+def unknown_city_message(city: str) -> str:
+    """Return a clear, user-facing message for an unsupported city."""
+    return f"Unknown city '{city.strip()}'. Supported cities: {', '.join(SUPPORTED_CITY_NAMES)}."
+
+
+def resolve_user_location(
+    *,
+    explicit_coords: tuple[float, float] | None = None,
+    profile_coords: tuple[float, float] | None = None,
+    profile_city: str | None = None,
+    target_city: str | None = None,
+) -> ResolvedLocation:
+    """Resolve delivery/reference location from explicit coords, profile, or city center."""
+    if explicit_coords is not None:
+        lat, lng = explicit_coords
+        return ResolvedLocation(
+            coords=(lat, lng),
+            source="request_coords",
+            label=f"coordinates ({lat:.4f}, {lng:.4f})",
+        )
+
+    cleaned_target = target_city.strip() if target_city and target_city.strip() else None
+    cleaned_profile_city = profile_city.strip() if profile_city and profile_city.strip() else None
+
+    # If searching a different city than the user's profile city, use that city's center
+    # so ETAs remain meaningful rather than measuring inter-city distance.
+    if (
+        cleaned_target is not None
+        and cleaned_profile_city is not None
+        and cleaned_target.lower() != cleaned_profile_city.lower()
+    ):
+        target_coords = lookup_city_coords(cleaned_target)
+        if target_coords is not None:
+            return ResolvedLocation(
+                coords=target_coords,
+                source="city_center",
+                label=f"{cleaned_target} center",
+            )
+        return ResolvedLocation(
+            coords=None,
+            source="fallback",
+            label=f"unknown city '{cleaned_target}'",
+        )
+
+    if profile_coords is not None:
+        label = (
+            f"{cleaned_profile_city} profile location"
+            if cleaned_profile_city
+            else "profile location"
+        )
+        return ResolvedLocation(
+            coords=profile_coords,
+            source="profile_coords",
+            label=label,
+        )
+
+    fallback_city = cleaned_target or cleaned_profile_city
+    if fallback_city is not None:
+        city_coords = lookup_city_coords(fallback_city)
+        if city_coords is not None:
+            return ResolvedLocation(
+                coords=city_coords,
+                source="city_center",
+                label=f"{fallback_city} center",
+            )
+        return ResolvedLocation(
+            coords=None,
+            source="fallback",
+            label=f"unknown city '{fallback_city}'",
+        )
+
+    return ResolvedLocation(
+        coords=None,
+        source="fallback",
+        label="fallback estimate (no location)",
+    )
+
 
 ORDER_LIFECYCLE_STAGES: tuple[str, ...] = (
     "PLACED",
@@ -66,6 +193,48 @@ def haversine_km(lat1: float, lng1: float, lat2: float, lng2: float) -> float:
     return earth_radius_km * c
 
 
+def compute_eta_breakdown(
+    max_prep_minutes: int,
+    restaurant_coords: tuple[float, float],
+    user_coords: tuple[float, float] | None,
+    minutes_per_km: float = 4.0,
+    fallback_travel_minutes: int = 10,
+    location_source: LocationSource | None = None,
+    location_label: str | None = None,
+) -> EtaBreakdown:
+    """Compute ETA = max(prep_minutes) + round(haversine_km * minutes_per_km) with breakdown."""
+    if user_coords is None:
+        dist_km: float | None = None
+        travel = fallback_travel_minutes
+        source: LocationSource = location_source or "fallback"
+        label = location_label or "fallback estimate (no location)"
+        eta = max(1, max_prep_minutes + travel)
+        summary = f"{max_prep_minutes}m prep + {travel}m fallback travel = {eta}m ({label})"
+    else:
+        raw_dist = haversine_km(
+            restaurant_coords[0], restaurant_coords[1], user_coords[0], user_coords[1]
+        )
+        dist_km = round(raw_dist, 2)
+        travel = round(raw_dist * minutes_per_km)
+        source = location_source or "profile_coords"
+        label = location_label or "user location"
+        eta = max(1, max_prep_minutes + travel)
+        summary = (
+            f"{max_prep_minutes}m prep + {travel}m travel "
+            f"({dist_km:.2f} km x {minutes_per_km:g} min/km) = {eta}m"
+        )
+    return EtaBreakdown(
+        eta_minutes=eta,
+        prep_minutes=max_prep_minutes,
+        distance_km=dist_km,
+        minutes_per_km=minutes_per_km,
+        travel_minutes=travel,
+        location_source=source,
+        location_label=label,
+        summary=summary,
+    )
+
+
 def compute_eta_minutes(
     max_prep_minutes: int,
     restaurant_coords: tuple[float, float],
@@ -74,14 +243,13 @@ def compute_eta_minutes(
     fallback_travel_minutes: int = 10,
 ) -> int:
     """Compute ETA = max(prep_minutes) + haversine_km * minutes_per_km."""
-    if user_coords is None:
-        travel = fallback_travel_minutes
-    else:
-        dist_km = haversine_km(
-            restaurant_coords[0], restaurant_coords[1], user_coords[0], user_coords[1]
-        )
-        travel = round(dist_km * minutes_per_km)
-    return max(1, max_prep_minutes + travel)
+    return compute_eta_breakdown(
+        max_prep_minutes=max_prep_minutes,
+        restaurant_coords=restaurant_coords,
+        user_coords=user_coords,
+        minutes_per_km=minutes_per_km,
+        fallback_travel_minutes=fallback_travel_minutes,
+    ).eta_minutes
 
 
 def _parse_hhmm(value: str) -> time:

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
 from backend.app.api.auth import get_optional_user
@@ -38,10 +38,24 @@ def get_restaurants(
     min_spice: Annotated[int | None, Query(ge=0, le=5)] = None,
     max_spice: Annotated[int | None, Query(ge=0, le=5)] = None,
     max_eta_minutes: Annotated[int | None, Query(gt=0, le=240)] = None,
+    user_lat: Annotated[
+        float | None, Query(ge=-90.0, le=90.0, description="Optional user latitude for ETA")
+    ] = None,
+    user_lng: Annotated[
+        float | None, Query(ge=-180.0, le=180.0, description="Optional user longitude for ETA")
+    ] = None,
     open_only: Annotated[bool, Query(description="Return only open restaurants")] = False,
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> RestaurantListResponse:
+    if (user_lat is None) != (user_lng is None):
+        raise HTTPException(
+            status_code=400,
+            detail="Both user_lat and user_lng must be provided together.",
+        )
+    explicit_coords = (
+        (user_lat, user_lng) if user_lat is not None and user_lng is not None else None
+    )
     return list_restaurants(
         db,
         q=q,
@@ -60,4 +74,5 @@ def get_restaurants(
         offset=offset,
         constraints=user.constraints if user is not None else None,
         user_id=user.user_id if user is not None else None,
+        user_coords=explicit_coords,
     )

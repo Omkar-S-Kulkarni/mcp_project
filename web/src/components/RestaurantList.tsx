@@ -12,6 +12,7 @@ export function RestaurantList() {
   const [items, setItems] = useState<Restaurant[]>([]);
   const [cities, setCities] = useState<string[]>([]);
   const [total, setTotal] = useState(0);
+  const [note, setNote] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -35,6 +36,7 @@ export function RestaurantList() {
         const data: RestaurantListResponse = await res.json();
         setItems(data.items);
         setTotal(data.total);
+        setNote(data.note ?? null);
         if (data.cities.length > 0) {
           setCities(data.cities);
         }
@@ -115,7 +117,7 @@ export function RestaurantList() {
 
       {!loading && !error && items.length === 0 ? (
         <p className="rounded-md border border-dashed border-zinc-300 px-4 py-8 text-center text-sm text-zinc-500 dark:border-zinc-700">
-          No restaurants match your filters.
+          {note ?? "No restaurants match your filters."}
         </p>
       ) : (
         <div className="overflow-x-auto rounded-lg border border-zinc-200 dark:border-zinc-800">

@@ -1,3 +1,14 @@
+export interface EtaBreakdown {
+  eta_minutes: number;
+  prep_minutes: number;
+  distance_km: number | null;
+  minutes_per_km: number;
+  travel_minutes: number;
+  location_source: "request_coords" | "profile_coords" | "city_center" | "fallback";
+  location_label: string;
+  summary: string;
+}
+
 export interface Restaurant {
   id: string;
   name: string;
@@ -10,6 +21,8 @@ export interface Restaurant {
   open_hours: string;
   is_open: boolean;
   price_band: number;
+  estimated_eta_minutes?: number | null;
+  eta_breakdown?: EtaBreakdown | null;
 }
 
 export interface RestaurantListResponse {
@@ -17,7 +30,10 @@ export interface RestaurantListResponse {
   total: number;
   limit: number;
   offset: number;
+  has_more?: boolean;
   cities: string[];
+  location_used?: string | null;
+  note?: string | null;
 }
 
 export interface CartItem {
@@ -75,6 +91,7 @@ export interface OrderPreview {
   delivery_fee_paise: number;
   total_paise: number;
   eta_minutes: number;
+  eta_breakdown?: EtaBreakdown | null;
   requires_high_value_confirm: boolean;
   exceeds_default_budget: boolean;
   warnings: string[];
@@ -92,6 +109,7 @@ export interface PlacedOrder {
   delivery_fee_paise: number;
   total_paise: number;
   eta_minutes: number;
+  eta_breakdown?: EtaBreakdown | null;
   high_value_confirmed: boolean;
 }
 

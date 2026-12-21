@@ -10,20 +10,14 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from backend.app.config import get_settings
+from backend.app.core.commerce import CITY_COORDS
 from backend.app.core.safety import Diet, SafetyConstraints, normalize_allergens
 from backend.app.core.security import generate_raw_token, hash_token
 from backend.app.db.models import Profile, Token, User
 from backend.app.schemas.auth import EvalTokenRequest
 
-# Approximate city-center coordinates used as default delivery point for eval profiles.
-DEFAULT_CITY_COORDS: dict[str, tuple[float, float]] = {
-    "bengaluru": (12.9716, 77.5946),
-    "chennai": (13.0827, 80.2707),
-    "delhi": (28.6139, 77.2090),
-    "hyderabad": (17.3850, 78.4867),
-    "mumbai": (19.0760, 72.8777),
-    "pune": (18.5204, 73.8567),
-}
+# Re-export canonical city-center coordinates used as default delivery point for eval profiles.
+DEFAULT_CITY_COORDS: dict[str, tuple[float, float]] = CITY_COORDS
 
 
 @dataclass(frozen=True)
@@ -35,6 +29,8 @@ class AuthenticatedUser:
     diet: Diet
     allergens: tuple[str, ...]
     default_budget_paise: int
+    lat: float | None = None
+    lng: float | None = None
 
     @property
     def constraints(self) -> SafetyConstraints:
@@ -135,4 +131,6 @@ def resolve_user_from_token(
         diet=diet_val,
         allergens=normalize_allergens(profile_row.allergens or []),
         default_budget_paise=profile_row.default_budget_paise,
+        lat=profile_row.lat,
+        lng=profile_row.lng,
     )

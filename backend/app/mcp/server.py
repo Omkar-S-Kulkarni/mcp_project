@@ -16,6 +16,7 @@ from backend.app.core.errors import AppError
 from backend.app.core.safety import Diet
 from backend.app.db.session import get_session_factory
 from backend.app.schemas.cart import CartOut
+from backend.app.schemas.eta import EtaBreakdownOut
 from backend.app.schemas.menu import MenuResponse
 from backend.app.schemas.order import OrderOut, OrderPreviewOut
 from backend.app.schemas.restaurant import DishMatchOut
@@ -41,6 +42,7 @@ class RestaurantSummaryOut(BaseModel):
     open_hours: str
     price_band: int
     estimated_eta_minutes: int | None = None
+    eta_breakdown: EtaBreakdownOut | None = None
     matching_safe_dishes: int = 0
     min_matching_price_paise: int | None = None
     rank_score: float = 0.0
@@ -55,6 +57,7 @@ class SearchRestaurantsToolOut(BaseModel):
     offset: int
     has_more: bool = False
     city_filter: str | None = None
+    location_used: str | None = None
     note: str | None = None
 
 
@@ -220,6 +223,7 @@ def search_restaurants(
                 open_hours=item.open_hours,
                 price_band=item.price_band,
                 estimated_eta_minutes=item.estimated_eta_minutes,
+                eta_breakdown=item.eta_breakdown,
                 matching_safe_dishes=item.matching_safe_dishes,
                 min_matching_price_paise=item.min_matching_price_paise,
                 rank_score=item.rank_score,
@@ -228,8 +232,8 @@ def search_restaurants(
             )
             for item in resp.items
         ]
-        note = None
-        if not summaries:
+        note = resp.note
+        if not summaries and not note:
             note = (
                 f"No open restaurants matched in {effective_city}. "
                 "Try loosening price/dish/spice/ETA filters or searching another city."
@@ -241,6 +245,7 @@ def search_restaurants(
             offset=resp.offset,
             has_more=resp.has_more,
             city_filter=effective_city,
+            location_used=resp.location_used,
             note=note,
         )
     finally:

@@ -12,11 +12,15 @@ from sqlalchemy.orm import Session
 from backend.app.config import get_settings
 from backend.app.core.commerce import (
     CANCELLABLE_STATUSES,
+    EtaBreakdown,
+    ResolvedLocation,
     compute_cart_hash,
-    compute_eta_minutes,
+    compute_eta_breakdown,
     is_restaurant_open_now,
     parse_stage_offsets,
+    resolve_user_location,
     simulated_order_events,
+    unknown_city_message,
 )
 from backend.app.core.errors import AppError
 from backend.app.core.safety import DishSafetyInput, check_dish, evaluate_order_financials
@@ -30,6 +34,7 @@ from backend.app.db.models import (
     Profile,
     Restaurant,
 )
+from backend.app.schemas.eta import EtaBreakdownOut
 from backend.app.schemas.menu import ExcludedDishOut, SafetyViolationOut
 from backend.app.schemas.order import (
     OrderEventOut,
@@ -151,14 +156,38 @@ def _effective_address(user: AuthenticatedUser, override: str | None) -> str:
     return f"{user.city} Center"
 
 
-def _user_coords(session: Session, user_id: str) -> tuple[float, float] | None:
-    profile = session.scalar(select(Profile).where(Profile.user_id == user_id))
-    if profile is not None and profile.lat is not None and profile.lng is not None:
-        return (profile.lat, profile.lng)
-    return None
+def _user_location(session: Session, user: AuthenticatedUser) -> ResolvedLocation:
+    profile = session.scalar(select(Profile).where(Profile.user_id == user.user_id))
+    profile_coords: tuple[float, float] | None = None
+    profile_city = user.city
+    if profile is not None:
+        profile_city = profile.city or user.city
+        if profile.lat is not None and profile.lng is not None:
+            profile_coords = (profile.lat, profile.lng)
+    elif user.lat is not None and user.lng is not None:
+        profile_coords = (user.lat, user.lng)
+    return resolve_user_location(
+        profile_coords=profile_coords,
+        profile_city=profile_city,
+    )
 
 
-def _build_order_out(session: Session, order: Order) -> OrderOut:
+def _to_eta_breakdown_out(breakdown: EtaBreakdown) -> EtaBreakdownOut:
+    return EtaBreakdownOut(
+        eta_minutes=breakdown.eta_minutes,
+        prep_minutes=breakdown.prep_minutes,
+        distance_km=breakdown.distance_km,
+        minutes_per_km=breakdown.minutes_per_km,
+        travel_minutes=breakdown.travel_minutes,
+        location_source=breakdown.location_source,
+        location_label=breakdown.location_label,
+        summary=breakdown.summary,
+    )
+
+
+def _build_order_out(
+    session: Session, order: Order, *, eta_breakdown: EtaBreakdownOut | None = None
+) -> OrderOut:
     restaurant = session.get(Restaurant, order.restaurant_id)
     restaurant_name = restaurant.name if restaurant else order.restaurant_id
     items = [
@@ -186,6 +215,7 @@ def _build_order_out(session: Session, order: Order) -> OrderOut:
         delivery_fee_paise=order.delivery_fee_paise,
         total_paise=order.total_paise,
         eta_minutes=order.eta_minutes,
+        eta_breakdown=eta_breakdown,
         high_value_confirmed=order.high_value_confirmed,
         placed_at=_ensure_utc(order.placed_at),
         updated_at=_ensure_utc(order.updated_at),
@@ -251,12 +281,17 @@ def preview_order(
 
     delivery_fee = settings.delivery_fee_paise
     total = subtotal + delivery_fee
-    eta_minutes = compute_eta_minutes(
+    location = _user_location(session, user)
+    eta_bd = compute_eta_breakdown(
         max_prep_minutes=max_prep,
         restaurant_coords=(restaurant.lat, restaurant.lng),
-        user_coords=_user_coords(session, user.user_id),
+        user_coords=location.coords,
         minutes_per_km=settings.default_minutes_per_km,
+        location_source=location.source,
+        location_label=location.label,
     )
+    eta_minutes = eta_bd.eta_minutes
+    eta_breakdown_out = _to_eta_breakdown_out(eta_bd)
     cart_hash = compute_cart_hash(
         user_id=user.user_id,
         restaurant_id=restaurant.id,
@@ -286,6 +321,10 @@ def preview_order(
     requires_high_value = financials.requires_high_value_confirm
     exceeds_budget = financials.exceeds_default_budget
     warnings = list(financials.warnings)
+    if location.source == "fallback":
+        warnings.append(
+            f"{unknown_city_message(user.city)} Using fallback travel-time estimate for ETA."
+        )
 
     expires_at = current + timedelta(seconds=settings.confirmation_ttl_seconds)
     confirmation_id = secrets.token_urlsafe(24)
@@ -316,6 +355,7 @@ def preview_order(
         delivery_fee_paise=delivery_fee,
         total_paise=total,
         eta_minutes=eta_minutes,
+        eta_breakdown=eta_breakdown_out,
         requires_high_value_confirm=requires_high_value,
         exceeds_default_budget=exceeds_budget,
         warnings=warnings,
@@ -439,12 +479,17 @@ def place_order(
             fix_hint="Ask the user to explicitly confirm again, then pass confirm_high_value=true.",
         )
 
-    eta_minutes = compute_eta_minutes(
+    location = _user_location(session, user)
+    eta_bd = compute_eta_breakdown(
         max_prep_minutes=max_prep,
         restaurant_coords=(restaurant.lat, restaurant.lng),
-        user_coords=_user_coords(session, user.user_id),
+        user_coords=location.coords,
         minutes_per_km=settings.default_minutes_per_km,
+        location_source=location.source,
+        location_label=location.label,
     )
+    eta_minutes = eta_bd.eta_minutes
+    eta_breakdown_out = _to_eta_breakdown_out(eta_bd)
 
     # Atomic conditional update prevents double-orders under concurrent requests.
     # Pass synchronize_session=False so SQLAlchemy does not compare naive SQLite datetimes
@@ -521,7 +566,7 @@ def place_order(
 
     session.commit()
     session.refresh(order)
-    return _build_order_out(session, order)
+    return _build_order_out(session, order, eta_breakdown=eta_breakdown_out)
 
 
 _STAGE_NOTES: dict[str, str] = {

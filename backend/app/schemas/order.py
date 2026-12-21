@@ -6,6 +6,7 @@ from datetime import datetime
 
 from pydantic import BaseModel, Field
 
+from backend.app.schemas.eta import EtaBreakdownOut
 from backend.app.schemas.menu import ExcludedDishOut
 
 
@@ -43,6 +44,7 @@ class OrderPreviewOut(BaseModel):
     delivery_fee_paise: int
     total_paise: int
     eta_minutes: int
+    eta_breakdown: EtaBreakdownOut | None = None
     requires_high_value_confirm: bool
     exceeds_default_budget: bool
     warnings: list[str]
@@ -80,6 +82,7 @@ class OrderOut(BaseModel):
     delivery_fee_paise: int
     total_paise: int
     eta_minutes: int
+    eta_breakdown: EtaBreakdownOut | None = None
     high_value_confirmed: bool
     placed_at: datetime
     updated_at: datetime
