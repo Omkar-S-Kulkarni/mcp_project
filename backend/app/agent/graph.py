@@ -7,13 +7,14 @@ import time
 from collections.abc import Sequence
 from typing import Annotated, Any, Literal, TypedDict
 
-from langchain_core.language_models.chat_models import BaseChatModel
+from jsonschema import Draft202012Validator
 from langchain_core.messages import AIMessage, BaseMessage, SystemMessage, ToolMessage
 from langchain_core.tools import BaseTool
 from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.graph import END, START, StateGraph
 from langgraph.graph.message import add_messages
 from langgraph.types import interrupt
+from pydantic import BaseModel, ValidationError
 
 from backend.app.core.security import redact_secrets
 
@@ -49,6 +50,8 @@ class GenieState(TypedDict):
     pending_preview: dict[str, Any] | None
     placed_order: dict[str, Any] | None
     confirm_decision: dict[str, Any] | None
+    agent_steps: int
+    repair_attempts: int
 
 
 def _extract_json_payload(raw_output: Any) -> dict[str, Any] | None:
@@ -120,11 +123,41 @@ def _last_ai_message(messages: Sequence[BaseMessage]) -> AIMessage | None:
     return None
 
 
+def _validate_tool_args(
+    tool: BaseTool, args: dict[str, Any]
+) -> tuple[dict[str, Any] | None, str | None]:
+    """Validate tool call arguments against the tool's Pydantic or JSON Schema."""
+    schema = getattr(tool, "args_schema", None)
+    if schema is None:
+        return args, None
+    if isinstance(schema, type) and issubclass(schema, BaseModel):
+        try:
+            validated = schema.model_validate(args)
+            return validated.model_dump(exclude_unset=True), None
+        except ValidationError as exc:
+            first_err = exc.errors()[0] if exc.errors() else {}
+            loc = ".".join(str(p) for p in first_err.get("loc", ())) or "args"
+            msg = str(first_err.get("msg") or "Invalid tool arguments")
+            return None, f"{loc}: {msg}"
+    if isinstance(schema, dict):
+        try:
+            validator = Draft202012Validator(schema)
+            errors = sorted(validator.iter_errors(args), key=lambda e: list(e.path))
+            if errors:
+                err = errors[0]
+                loc = ".".join(str(p) for p in err.path) or "args"
+                return None, f"{loc}: {err.message}"
+        except Exception:
+            return args, None
+    return args, None
+
+
 def build_genie_graph(
     *,
-    model: BaseChatModel,
+    model: Any,
     mcp_tools: Sequence[BaseTool],
     checkpointer: BaseCheckpointSaver[Any],
+    max_steps: int = 8,
 ) -> Any:
     """Compile the Genie LangGraph StateGraph using tools loaded via MCP."""
     tools_by_name: dict[str, BaseTool] = {t.name: t for t in mcp_tools}
@@ -140,7 +173,8 @@ def build_genie_graph(
         sys_text = f"{SYSTEM_PROMPT}\nUser profile: {state.get('user_context', '')}"
         messages: list[BaseMessage] = [SystemMessage(content=sys_text), *state["messages"]]
         response = await bound_model.ainvoke(messages)
-        return {"messages": [response]}
+        steps = int(state.get("agent_steps") or 0) + 1
+        return {"messages": [response], "agent_steps": steps}
 
     async def tools_node(state: GenieState) -> dict[str, Any]:
         last_ai = _last_ai_message(state["messages"])
@@ -150,6 +184,7 @@ def build_genie_graph(
         trace = list(state.get("tool_trace") or [])
         tool_messages: list[ToolMessage] = []
         pending_preview = state.get("pending_preview")
+        repair_attempts = int(state.get("repair_attempts") or 0)
 
         for call in last_ai.tool_calls:
             name = call["name"]
@@ -196,10 +231,42 @@ def build_genie_graph(
                 )
                 continue
 
+            validated_args, val_err = _validate_tool_args(tool, args)
+            if val_err is not None or validated_args is None:
+                if repair_attempts < 1:
+                    repair_attempts += 1
+                    err_payload = {
+                        "code": "INVALID_TOOL_ARGS",
+                        "message": f"Invalid arguments for '{name}': {val_err}",
+                        "fix_hint": "Fix the argument types/fields to match the tool schema and retry once.",
+                    }
+                    trace_status = "repair"
+                else:
+                    repair_attempts += 1
+                    err_payload = {
+                        "code": "TOOL_ARGS_REPAIR_EXHAUSTED",
+                        "message": f"Arguments for '{name}' remained invalid after 1 repair attempt: {val_err}",
+                        "fix_hint": "Stop calling this tool and explain the issue clearly to the user.",
+                    }
+                    trace_status = "error"
+                trace.append(
+                    {
+                        "name": name,
+                        "args": args,
+                        "duration_ms": 0.0,
+                        "status": trace_status,
+                        "summary": err_payload["message"],
+                    }
+                )
+                tool_messages.append(
+                    ToolMessage(content=json.dumps(err_payload), tool_call_id=call_id, name=name)
+                )
+                continue
+
             t0 = time.perf_counter()
             status = "ok"
             try:
-                raw_result = await tool.ainvoke(args)
+                raw_result = await tool.ainvoke(validated_args)
                 payload = _extract_json_payload(raw_result)
                 if payload and "code" in payload and "message" in payload:
                     status = "error"
@@ -218,7 +285,7 @@ def build_genie_graph(
             trace.append(
                 {
                     "name": name,
-                    "args": args,
+                    "args": validated_args,
                     "duration_ms": duration_ms,
                     "status": status,
                     "summary": summary,
@@ -230,6 +297,17 @@ def build_genie_graph(
             "messages": tool_messages,
             "tool_trace": trace,
             "pending_preview": pending_preview,
+            "repair_attempts": repair_attempts,
+        }
+
+    def step_limit_node(state: GenieState) -> dict[str, Any]:
+        _ = state
+        return {
+            "messages": [
+                AIMessage(
+                    content="I reached the maximum tool-call step limit for this turn. Please rephrase or narrow your request."
+                )
+            ]
         }
 
     def confirm_node(state: GenieState) -> dict[str, Any]:
@@ -318,9 +396,11 @@ def build_genie_graph(
             "messages": [AIMessage(content=reply)],
         }
 
-    def after_agent(state: GenieState) -> Literal["tools", "__end__"]:
+    def after_agent(state: GenieState) -> Literal["tools", "step_limit", "__end__"]:
         last_ai = _last_ai_message(state["messages"])
         if last_ai is not None and last_ai.tool_calls:
+            if int(state.get("agent_steps") or 0) >= max_steps:
+                return "step_limit"
             return "tools"
         return "__end__"
 
@@ -332,12 +412,14 @@ def build_genie_graph(
     builder: StateGraph[GenieState] = StateGraph(GenieState)
     builder.add_node("agent", agent_node)
     builder.add_node("tools", tools_node)
+    builder.add_node("step_limit", step_limit_node)
     builder.add_node("confirm", confirm_node)
     builder.add_node("place", place_node)
 
     builder.add_edge(START, "agent")
     builder.add_conditional_edges("agent", after_agent)
     builder.add_conditional_edges("tools", after_tools)
+    builder.add_edge("step_limit", END)
     builder.add_edge("confirm", "place")
     builder.add_edge("place", END)
 

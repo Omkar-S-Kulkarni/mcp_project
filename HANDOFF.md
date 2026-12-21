@@ -3,9 +3,9 @@
 **Agent: read after GUIDE.md. Update at the end of every prompt. Keep it under 150 lines; summarise old entries.**
 
 ## Now
-- Last completed prompt: P19 (Real clients — `README.md` with "Get a test token" + MCP Inspector, Cursor, and Claude Desktop `mcp-remote` guides; verified real `@modelcontextprotocol/inspector --cli --strict` + `mcp-remote 0.19.0` orders; awaiting user to run an order in 2 real GUI clients + optional Render deploy)
-- Next prompt: Complete user verification in 2 real clients (per `README.md`) & public deploy (`docs/deploy.md`) or next milestone feature
-- App state: Windows-safe `mcp-remote` config (`Authorization:${AUTH_HEADER}` + `env` + conditional `--allow-http`) in `services/profile.py`, updated Inspector CLI command, full `README.md` client walkthroughs, plus all P01–P18 features.
+- Last completed prompt: P20 (Model router — 236 tests green; OpenRouter free model discovery + 10-intent benchmark in `docs/model_benchmark.md` selecting `scaledown/toolcall-fast:free`, Groq fallback, `Retry-After`, arg validation + 1 repair, step limit, `live|record|replay`, token/latency/cost logs)
+- Next prompt: Complete live Groq fallback check (set `GROQ_API_KEY` + `GROQ_MODEL` in `.env`), user GUI order in 2 real clients (`README.md`), & public deploy (`docs/deploy.md`)
+- App state: `backend/app/agent/router.py` (`ResilientModelRouter`), `backend/app/agent/benchmark.py` (`docs/model_benchmark.md`), `graph.py` schema arg validation + 1 repair + `LLM_MAX_STEPS` guard, `ChatResponse.llm_telemetry`, plus all P01–P19 features.
 - Working on: -
 
 ## Run it
@@ -16,7 +16,8 @@
 - Remote MCP contract suite: `uv run python -m backend.app.mcp.contract --base-url <API_BASE_URL>`
 - Run Web UI: `cd web && npm run dev` (`http://localhost:3000`, `/chat`, `/profile`)
 - Lint / format / typecheck: `uv run ruff check .`, `uv run ruff format --check .`, `uv run pyright`, `cd web && npm run lint && npx tsc --noEmit && npm run build`
-- Tests: `uv run pytest -v` (230 passed)
+- Tests: `uv run pytest -v` (236 passed)
+- Model benchmark (P20): `uv run python -m backend.app.agent.benchmark` (`docs/model_benchmark.md`)
 - Dataset report (P01): `uv run python -m backend.app.services.dataset_report`
 
 ## Deployed
@@ -76,6 +77,7 @@ Location: `data/twiggy_genie_v1/`. 120 restaurants (`R001`–`R120`, 20/city, 8 
 | P17 | Canonical `build_error_payload` across REST+MCP, `RequestContextMiddleware` (`X-Request-Id` + JSON logs with `redact_secrets`), `selectinload` + batched `Restaurant` in `list_orders`, `db/schema_diagram.py` -> `docs/schema.md` | Unified error contract, O(1) queries on orders/restaurants, request tracing, synced 13-table ER diagram |
 | P18 | Disambiguated 8 tool descriptions (`search_restaurants`/`get_menu`, `preview`/`place`, `track`/`cancel`), checked-in `mcp_contract_snapshot.json`, `mcp/contract.py` Draft 2020-12 `outputSchema` validator + `2025-03-26`/`2025-06-18`/`2025-11-25` runner (`--base-url`) | Catches accidental MCP schema drift, verifies old & current clients over HTTP, works identically locally & against deployed URLs |
 | P19 | `README.md` ("Get a test token" + Inspector/Cursor/Claude Desktop), `Authorization:${AUTH_HEADER}` + `env` + conditional `--allow-http` in `build_client_configs` | Fixes Windows `mcp-remote` space-in-arg bug; verified live with `@modelcontextprotocol/inspector --cli --strict` & `mcp-remote 0.19.0` |
+| P20 | `agent/router.py` (OpenRouter→Groq, `Retry-After`, `live|record|replay`, `twiggy.llm` token/latency/cost logs), `agent/benchmark.py` (10-intent benchmark), `graph.py` schema arg validation+1 repair & step limit | Selected `scaledown/toolcall-fast:free` (10/10, 2.8s p50) over `nemotron` (10/10, 5.0s); clean `503 LLM_UNAVAILABLE` with 0 partial orders when providers fail |
 
 ## Known issues and open questions
 - **Action needed from user**: create public GitHub repo + Neon + Render + Vercel (`docs/deploy.md`) for live public URL check (P07).
@@ -87,6 +89,7 @@ Location: `data/twiggy_genie_v1/`. 120 restaurants (`R001`–`R120`, 20/city, 8 
 |---|---|---|---|---|---|---|---|
 
 ## Session log (newest first)
+- P20 | partial (router/benchmark/tests done; live Groq cloud key not in `.env`) | Discovery + 10-intent benchmark (`scaledown/toolcall-fast:free` 100% 2.8s p50), OpenRouter→Groq fallback, `Retry-After`, Pydantic/JSON-schema arg validation + 1 repair, step limit, `record`/`replay`, token/latency/cost logs; 236 tests green | User `GROQ_API_KEY` for live Groq | pending commit
 - P19 | partial (Inspector CLI + `mcp-remote` bridge verified; awaiting user GUI orders in 2 clients) | `README.md` ("Get a test token" + Inspector, Cursor, Claude Desktop), Windows-safe `mcp-remote` `Authorization:${AUTH_HEADER}` + `--allow-http` config, 231 tests green, live Inspector CLI & `mcp-remote` orders verified | User GUI order in 2 clients | pending commit
 - P18 | partial (local suite done; deployed URL check awaiting user Render+Neon deploy) | Snapshot `mcp_contract_snapshot.json`, `2025-03-26`/`2025-06-18`/`2025-11-25` clients, Draft 2020-12 `outputSchema` check across all 8 tools, disambiguated tool descriptions + LangChain binding check; 230 tests green, live HTTP probe verified | Public deploy | 9e6e15c
 - P17 | done | Data model & error review (FK/constraint/rollback tests, O(1) eager loading in `list_orders`, unified `{code,message,request_id}` across REST+MCP, `X-Request-Id` + structured JSON logs, `docs/schema.md` 13-table ER diagram), 227 tests green, live probe verified | - | ac34102

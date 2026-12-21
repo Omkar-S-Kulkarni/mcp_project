@@ -46,6 +46,10 @@ class Settings(BaseSettings):
     groq_model: str = ""
     groq_base_url: str = "https://api.groq.com/openai/v1"
     llm_mode: str = "live"
+    llm_record_path: str = "data/llm_recordings.json"
+    llm_max_steps: int = 8
+    llm_max_retry_after_seconds: float = 2.0
+    llm_timeout_seconds: float = 30.0
     cors_origins: str = "http://localhost:3000,http://127.0.0.1:3000"
     cors_origin_regex: str = ""
     max_request_body_bytes: int = 131_072  # 128 KB limit against oversized payloads

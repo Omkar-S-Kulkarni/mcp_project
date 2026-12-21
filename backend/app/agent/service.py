@@ -7,41 +7,20 @@ from uuid import uuid4
 
 from langchain_core.messages import AIMessage, HumanMessage
 from langchain_mcp_adapters.client import MultiServerMCPClient
-from langchain_openai import ChatOpenAI
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.types import Command
-from pydantic import SecretStr
 
 from backend.app.agent.graph import _extract_json_payload, build_genie_graph
+from backend.app.agent.router import TurnTelemetryAccumulator, build_model_router
 from backend.app.config import get_settings
 from backend.app.core.errors import AppError
 from backend.app.schemas.cart import CartOut
-from backend.app.schemas.chat import ChatResponse, ToolTraceEntry
+from backend.app.schemas.chat import ChatResponse, LlmTelemetryOut, ToolTraceEntry
 from backend.app.schemas.order import OrderOut, OrderPreviewOut
 from backend.app.services.auth import AuthenticatedUser
 
 # Shared in-memory checkpointer for P05 (Postgres checkpointer replaces this in later step).
 _CHECKPOINTER = InMemorySaver()
-
-
-def _make_openrouter_model() -> ChatOpenAI:
-    settings = get_settings()
-    if not settings.openrouter_api_key.strip() or not settings.openrouter_model.strip():
-        raise AppError(
-            code="LLM_NOT_CONFIGURED",
-            message=(
-                "OPENROUTER_API_KEY and OPENROUTER_MODEL must be set in .env before using Genie chat."
-            ),
-            status_code=503,
-            fix_hint="Copy .env.example to .env and add your OpenRouter API key and a tool-calling model id.",
-        )
-    return ChatOpenAI(
-        base_url=settings.openrouter_base_url,
-        api_key=SecretStr(settings.openrouter_api_key),
-        model=settings.openrouter_model,
-        temperature=0,
-        timeout=60.0,
-    )
 
 
 def _thread_id(user_id: str, session_id: str) -> str:
@@ -91,6 +70,7 @@ def _build_response(
     result: dict[str, Any],
     cart: CartOut,
     pending_preview: dict[str, Any] | None,
+    llm_telemetry: LlmTelemetryOut | None = None,
 ) -> ChatResponse:
     trace_raw = result.get("tool_trace") or []
     trace = [ToolTraceEntry.model_validate(item) for item in trace_raw]
@@ -128,6 +108,7 @@ def _build_response(
         pending_preview=preview_obj,
         order=order_obj,
         cart=cart,
+        llm_telemetry=llm_telemetry,
     )
 
 
@@ -138,10 +119,17 @@ async def run_chat_turn(
     message: str,
     session_id: str | None = None,
 ) -> ChatResponse:
+    settings = get_settings()
     sid = session_id.strip() if session_id and session_id.strip() else str(uuid4())
-    model = _make_openrouter_model()
+    telemetry = TurnTelemetryAccumulator()
+    model = build_model_router(settings=settings, telemetry=telemetry)
     mcp_tools = await _load_mcp_tools(bearer_token)
-    graph = build_genie_graph(model=model, mcp_tools=mcp_tools, checkpointer=_CHECKPOINTER)
+    graph = build_genie_graph(
+        model=model,
+        mcp_tools=mcp_tools,
+        checkpointer=_CHECKPOINTER,
+        max_steps=settings.llm_max_steps,
+    )
     config: Any = {"configurable": {"thread_id": _thread_id(user.user_id, sid)}}
 
     result: dict[str, Any] = await graph.ainvoke(
@@ -150,6 +138,8 @@ async def run_chat_turn(
             "user_context": _format_user_context(user),
             "tool_trace": [],
             "placed_order": None,
+            "agent_steps": 0,
+            "repair_attempts": 0,
         },
         config=config,
     )
@@ -162,7 +152,11 @@ async def run_chat_turn(
 
     cart = await _fetch_cart_via_mcp(mcp_tools)
     return _build_response(
-        session_id=sid, result=result, cart=cart, pending_preview=pending_preview
+        session_id=sid,
+        result=result,
+        cart=cart,
+        pending_preview=pending_preview,
+        llm_telemetry=telemetry.to_schema(),
     )
 
 
@@ -174,9 +168,16 @@ async def confirm_chat_order(
     confirmed: bool,
     confirm_high_value: bool = False,
 ) -> ChatResponse:
+    settings = get_settings()
     mcp_tools = await _load_mcp_tools(bearer_token)
-    model = _make_openrouter_model()
-    graph = build_genie_graph(model=model, mcp_tools=mcp_tools, checkpointer=_CHECKPOINTER)
+    telemetry = TurnTelemetryAccumulator()
+    model = build_model_router(settings=settings, telemetry=telemetry)
+    graph = build_genie_graph(
+        model=model,
+        mcp_tools=mcp_tools,
+        checkpointer=_CHECKPOINTER,
+        max_steps=settings.llm_max_steps,
+    )
     config: Any = {"configurable": {"thread_id": _thread_id(user.user_id, session_id)}}
 
     snapshot = graph.get_state(config)
