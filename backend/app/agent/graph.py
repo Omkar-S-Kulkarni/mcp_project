@@ -80,6 +80,7 @@ class GenieState(TypedDict, total=False):
     route_decision: Literal["act", "clarify"]
     clarify_question: str | None
     tool_observation_hint: str | None
+    awaiting_high_value_confirm: bool
 
 
 def _extract_json_payload(raw_output: Any) -> dict[str, Any] | None:
@@ -855,8 +856,14 @@ def build_genie_graph(
         preview = state.get("pending_preview")
         if not preview:
             return {"confirm_decision": {"confirmed": False}}
-        # Pause execution here until POST /chat/confirm resumes via Command(resume=...).
-        decision = interrupt({"type": "confirm_order", "preview": preview})
+        # Pause execution here until POST /chat/confirm or an explicit "yes" resumes via Command(resume=...).
+        decision = interrupt(
+            {
+                "type": "confirm_order",
+                "preview": preview,
+                "awaiting_high_value_confirm": bool(state.get("awaiting_high_value_confirm")),
+            }
+        )
         if not isinstance(decision, dict):
             return {"confirm_decision": {"confirmed": False}}
         return {"confirm_decision": decision}
@@ -870,6 +877,7 @@ def build_genie_graph(
             return {
                 "pending_preview": None,
                 "confirm_decision": None,
+                "awaiting_high_value_confirm": False,
                 "placed_order": None,
                 "messages": [
                     AIMessage(
@@ -882,25 +890,32 @@ def build_genie_graph(
         confirm_hv = bool(decision.get("confirm_high_value"))
         if requires_hv and not confirm_hv:
             return {
+                "pending_preview": preview,
                 "confirm_decision": None,
+                "awaiting_high_value_confirm": True,
                 "messages": [
                     AIMessage(
-                        content="This order is over ₹2,000. Please confirm the high-value warning before placing."
+                        content="This order is over ₹2,000. Please confirm a second time to place this high-value order."
                     )
                 ],
             }
+
+        effective_addr = preview.get("delivery_address") or state.get("session_delivery_address")
+        preview_args: dict[str, Any] = {}
+        if isinstance(effective_addr, str) and effective_addr.strip():
+            preview_args["delivery_address"] = effective_addr.strip()
 
         args: dict[str, Any] = {
             "confirmation_id": preview["confirmation_id"],
             "confirm_high_value": confirm_hv,
             "idempotency_key": f"genie-{preview['confirmation_id']}",
         }
-        effective_addr = preview.get("delivery_address") or state.get("session_delivery_address")
         if isinstance(effective_addr, str) and effective_addr.strip():
             args["delivery_address"] = effective_addr.strip()
         t0 = time.perf_counter()
         status = "ok"
         placed_order: dict[str, Any] | None = None
+        expired_during_place = False
         try:
             raw_result = await place_order_tool.ainvoke(args)
             payload = _extract_json_payload(raw_result)
@@ -915,11 +930,15 @@ def build_genie_graph(
                 )
             else:
                 status = "error"
+                if isinstance(payload, dict) and payload.get("code") == "CONFIRMATION_EXPIRED":
+                    expired_during_place = True
                 summary = _summarize_tool_output("place_order", payload, raw_result)
                 reply = f"Could not place order: {summary}"
         except Exception as exc:
             status = "error"
             summary = redact_secrets(str(exc), ())[:180]
+            if "CONFIRMATION_EXPIRED" in summary:
+                expired_during_place = True
             reply = f"Could not place order: {summary}"
         duration_ms = round((time.perf_counter() - t0) * 1000, 1)
 
@@ -932,10 +951,26 @@ def build_genie_graph(
                 "summary": summary,
             }
         )
+        if expired_during_place:
+            fresh_preview, fresh_status = await _invoke_mcp("preview_order", preview_args, trace)
+            if fresh_status == "ok" and fresh_preview and fresh_preview.get("confirmation_id"):
+                return {
+                    "tool_trace": trace,
+                    "pending_preview": fresh_preview,
+                    "confirm_decision": None,
+                    "awaiting_high_value_confirm": False,
+                    "placed_order": None,
+                    "messages": [
+                        AIMessage(
+                            content="Your previous order preview expired, so I prepared a fresh preview. Please confirm to place your order."
+                        )
+                    ],
+                }
         return {
             "tool_trace": trace,
             "pending_preview": None,
             "confirm_decision": None,
+            "awaiting_high_value_confirm": False,
             "placed_order": placed_order,
             "messages": [AIMessage(content=reply)],
         }
@@ -989,6 +1024,11 @@ def build_genie_graph(
             return "confirm"
         return "agent"
 
+    def after_place(state: GenieState) -> Literal["confirm", "__end__"]:
+        if state.get("pending_preview"):
+            return "confirm"
+        return "__end__"
+
     builder: StateGraph[GenieState] = StateGraph(GenieState)
     builder.add_node("extract_constraints", extract_constraints_node)
     builder.add_node("handle_edit", handle_edit_node)
@@ -1009,6 +1049,6 @@ def build_genie_graph(
     builder.add_conditional_edges("tools", after_tools)
     builder.add_edge("step_limit", END)
     builder.add_edge("confirm", "place")
-    builder.add_edge("place", END)
+    builder.add_conditional_edges("place", after_place)
 
     return builder.compile(checkpointer=checkpointer)

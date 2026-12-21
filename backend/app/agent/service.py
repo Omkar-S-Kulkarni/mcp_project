@@ -15,6 +15,7 @@ from langgraph.types import Command
 from backend.app.agent.graph import _extract_json_payload, build_genie_graph
 from backend.app.agent.router import TurnTelemetryAccumulator, build_model_router
 from backend.app.config import get_settings
+from backend.app.core.confirmation_gate import classify_confirmation_reply
 from backend.app.core.errors import AppError
 from backend.app.schemas.cart import CartOut
 from backend.app.schemas.chat import ChatResponse, LlmTelemetryOut, ToolTraceEntry
@@ -120,25 +121,31 @@ def _build_response(
     order_obj = OrderOut.model_validate(placed_raw) if isinstance(placed_raw, dict) else None
 
     reply = ""
+    last_ai_text = ""
+    for msg in reversed(result.get("messages") or []):
+        if isinstance(msg, AIMessage) and isinstance(msg.content, str) and msg.content.strip():
+            last_ai_text = msg.content.strip()
+            break
+
     if preview_obj is not None:
-        total_rs = preview_obj.total_paise / 100
-        eta_text = (
-            preview_obj.eta_breakdown.summary
-            if preview_obj.eta_breakdown is not None
-            else f"{preview_obj.eta_minutes} min"
-        )
-        reply = (
-            f"I prepared your order from {preview_obj.restaurant_name} "
-            f"(Total: ₹{total_rs:.2f}, ETA: {eta_text}). "
-            "Review the preview and click Confirm to place your order."
-        )
+        if last_ai_text.startswith(
+            ("This order is over ₹2,000", "Your previous order preview expired")
+        ):
+            reply = last_ai_text
+        else:
+            total_rs = preview_obj.total_paise / 100
+            eta_text = (
+                preview_obj.eta_breakdown.summary
+                if preview_obj.eta_breakdown is not None
+                else f"{preview_obj.eta_minutes} min"
+            )
+            reply = (
+                f"I prepared your order from {preview_obj.restaurant_name} "
+                f"(Total: ₹{total_rs:.2f}, ETA: {eta_text}). "
+                "Review the preview and click Confirm to place your order."
+            )
     else:
-        for msg in reversed(result.get("messages") or []):
-            if isinstance(msg, AIMessage) and isinstance(msg.content, str) and msg.content.strip():
-                reply = msg.content.strip()
-                break
-        if not reply:
-            reply = "Done."
+        reply = last_ai_text or "Done."
 
     return ChatResponse(
         session_id=session_id,
@@ -176,17 +183,75 @@ async def run_chat_turn(
     )
     config: Any = {"configurable": {"thread_id": _thread_id(user.user_id, sid)}}
 
-    result: dict[str, Any] = await graph.ainvoke(
-        {
-            "messages": [HumanMessage(content=message)],
-            "user_context": _format_user_context(user),
-            "tool_trace": [],
-            "placed_order": None,
-            "agent_steps": 0,
-            "repair_attempts": 0,
-        },
-        config=config,
+    existing_snap = graph.get_state(config)
+    pending_interrupt = (
+        existing_snap.interrupts[0].value
+        if existing_snap.interrupts and isinstance(existing_snap.interrupts[0].value, dict)
+        else None
     )
+    if pending_interrupt and isinstance(pending_interrupt.get("preview"), dict):
+        active_preview = pending_interrupt["preview"]
+        awaiting_hv = bool(pending_interrupt.get("awaiting_high_value_confirm"))
+        classification = classify_confirmation_reply(message)
+
+        if classification == "unclear":
+            cart = await _fetch_cart_via_mcp(mcp_tools)
+            return ChatResponse(
+                session_id=sid,
+                reply=(
+                    "I'm waiting for your confirmation on the order preview above. "
+                    "Reply 'yes' to place it, 'no' to cancel, or tell me what to change."
+                ),
+                tool_trace=[],
+                pending_preview=OrderPreviewOut.model_validate(active_preview),
+                order=None,
+                cart=cart,
+                llm_telemetry=telemetry.to_schema(),
+            )
+
+        if classification == "yes":
+            requires_hv = bool(active_preview.get("requires_high_value_confirm"))
+            result = await graph.ainvoke(
+                Command(
+                    resume={
+                        "confirmed": True,
+                        "confirm_high_value": (not requires_hv) or awaiting_hv,
+                    }
+                ),
+                config=config,
+            )
+        elif classification == "no":
+            result = await graph.ainvoke(
+                Command(resume={"confirmed": False}),
+                config=config,
+            )
+        else:
+            # classification == "edit": dismiss stale interrupt, then run edit turn to re-preview.
+            await graph.ainvoke(Command(resume={"confirmed": False}), config=config)
+            result = await graph.ainvoke(
+                {
+                    "messages": [HumanMessage(content=message)],
+                    "user_context": _format_user_context(user),
+                    "tool_trace": [],
+                    "placed_order": None,
+                    "agent_steps": 0,
+                    "repair_attempts": 0,
+                },
+                config=config,
+            )
+    else:
+        result = await graph.ainvoke(
+            {
+                "messages": [HumanMessage(content=message)],
+                "user_context": _format_user_context(user),
+                "tool_trace": [],
+                "placed_order": None,
+                "agent_steps": 0,
+                "repair_attempts": 0,
+            },
+            config=config,
+        )
+
     snapshot = graph.get_state(config)
     pending_preview: dict[str, Any] | None = None
     if snapshot.interrupts:
