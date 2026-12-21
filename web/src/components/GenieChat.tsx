@@ -1,15 +1,17 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { ServerStatusBanner } from "@/components/ServerStatusBanner";
 import { API_BASE, fetchWithColdStartRetry } from "@/lib/api";
 import type {
+  AuthSessionResponse,
   CartState,
   ChatResponse,
   OrderPreview,
   PlacedOrder,
   ToolTraceEntry,
+  UserProfile,
 } from "@/lib/types";
 
 interface ChatMessage {
@@ -35,6 +37,12 @@ export function GenieChat() {
   const [allergensText, setAllergensText] = useState("");
   const [budget, setBudget] = useState(500);
   const [token, setToken] = useState<string | null>(null);
+  const [accountUser, setAccountUser] = useState<UserProfile | null>(null);
+  const [csrfToken, setCsrfToken] = useState<string | null>(null);
+  const [authTab, setAuthTab] = useState<"login" | "signup">("login");
+  const [authEmail, setAuthEmail] = useState("");
+  const [authPassword, setAuthPassword] = useState("");
+  const [authName, setAuthName] = useState("");
   const [sessionId, setSessionId] = useState<string | null>(null);
 
   const [messages, setMessages] = useState<ChatMessage[]>([]);
@@ -48,17 +56,135 @@ export function GenieChat() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const refreshCart = useCallback(async (activeToken: string) => {
-    const res = await fetch(`${API_BASE}/cart`, {
-      headers: { Authorization: `Bearer ${activeToken}` },
-    });
-    if (res.ok) {
-      const data: CartState = await res.json();
-      setCart(data);
-    }
-  }, []);
+  const refreshCart = useCallback(
+    async (bearerToken: string | null) => {
+      const headers: Record<string, string> = {};
+      if (bearerToken) {
+        headers.Authorization = `Bearer ${bearerToken}`;
+      }
+      const res = await fetch(`${API_BASE}/cart`, {
+        headers,
+        credentials: "include",
+      });
+      if (res.ok) {
+        const data: CartState = await res.json();
+        setCart(data);
+      }
+    },
+    [],
+  );
 
-  const ensureToken = useCallback(async (): Promise<string> => {
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      try {
+        const res = await fetch(`${API_BASE}/api/auth/me`, { credentials: "include" });
+        if (!res.ok || !active) return;
+        const data: AuthSessionResponse = await res.json();
+        if (!active) return;
+        setAccountUser(data.user);
+        setCsrfToken(data.csrf_token);
+        setDiet(data.user.diet);
+        setCity(data.user.city);
+        setAllergensText(data.user.allergens.join(", "));
+        setBudget(Math.max(50, Math.round(data.user.default_budget_paise / 100)));
+        await refreshCart(null);
+      } catch {
+        // Ignore silent unauthenticated check on initial mount.
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [refreshCart]);
+
+  const resetChatView = () => {
+    setSessionId(null);
+    setMessages([]);
+    setToolTrace([]);
+    setPendingPreview(null);
+    setPlacedOrder(null);
+    setCart(EMPTY_CART);
+    setHvAck(false);
+  };
+
+  const handleAccountSubmit = async () => {
+    if (busy) return;
+    setError(null);
+    setBusy(true);
+    try {
+      const allergens = allergensText
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean);
+      const endpoint = authTab === "signup" ? "/api/auth/signup" : "/api/auth/login";
+      const payload =
+        authTab === "signup"
+          ? {
+              email: authEmail,
+              password: authPassword,
+              display_name: authName.trim() || null,
+              city,
+              diet,
+              allergens,
+              budget,
+            }
+          : { email: authEmail, password: authPassword };
+      const res = await fetch(`${API_BASE}${endpoint}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify(payload),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(body?.message ?? body?.detail?.message ?? `Auth failed (${res.status})`);
+      }
+      const data = body as AuthSessionResponse;
+      setToken(null);
+      setAccountUser(data.user);
+      setCsrfToken(data.csrf_token);
+      setDiet(data.user.diet);
+      setCity(data.user.city);
+      setAllergensText(data.user.allergens.join(", "));
+      setBudget(Math.max(50, Math.round(data.user.default_budget_paise / 100)));
+      setAuthPassword("");
+      resetChatView();
+      await refreshCart(null);
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleLogout = async () => {
+    if (busy) return;
+    setError(null);
+    setBusy(true);
+    try {
+      const headers: Record<string, string> = {};
+      if (csrfToken) {
+        headers["X-CSRF-Token"] = csrfToken;
+      }
+      await fetch(`${API_BASE}/api/auth/logout`, {
+        method: "POST",
+        headers,
+        credentials: "include",
+      });
+      setAccountUser(null);
+      setCsrfToken(null);
+      setToken(null);
+      resetChatView();
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const ensureAuth = useCallback(async (): Promise<string | null> => {
+    if (accountUser) return null; // Authenticated via HttpOnly cookie + CSRF.
     if (token) return token;
     const allergens = allergensText
       .split(",")
@@ -82,7 +208,7 @@ export function GenieChat() {
     setSessionId(null);
     await refreshCart(data.token);
     return data.token;
-  }, [token, diet, allergensText, city, budget, refreshCart]);
+  }, [accountUser, token, diet, allergensText, city, budget, refreshCart]);
 
   const startFreshProfile = async () => {
     setError(null);
@@ -101,14 +227,9 @@ export function GenieChat() {
         throw new Error(`Could not create demo profile (${res.status})`);
       }
       const data: { token: string } = await res.json();
+      setAccountUser(null);
       setToken(data.token);
-      setSessionId(null);
-      setMessages([]);
-      setToolTrace([]);
-      setPendingPreview(null);
-      setPlacedOrder(null);
-      setCart(EMPTY_CART);
-      setHvAck(false);
+      resetChatView();
     } catch (err) {
       setError((err as Error).message);
     } finally {
@@ -128,6 +249,16 @@ export function GenieChat() {
     }
   };
 
+  const buildUnsafeHeaders = (activeToken: string | null): Record<string, string> => {
+    const headers: Record<string, string> = { "Content-Type": "application/json" };
+    if (activeToken) {
+      headers.Authorization = `Bearer ${activeToken}`;
+    } else if (csrfToken) {
+      headers["X-CSRF-Token"] = csrfToken;
+    }
+    return headers;
+  };
+
   const sendMessage = async (textOverride?: string) => {
     const text = (textOverride ?? input).trim();
     if (!text || busy) return;
@@ -136,13 +267,11 @@ export function GenieChat() {
     setInput("");
     setMessages((prev) => [...prev, { role: "user", content: text }]);
     try {
-      const activeToken = await ensureToken();
+      const activeToken = await ensureAuth();
       const res = await fetch(`${API_BASE}/chat`, {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${activeToken}`,
-        },
+        headers: buildUnsafeHeaders(activeToken),
+        credentials: "include",
         body: JSON.stringify({ message: text, session_id: sessionId }),
       });
       const body = await res.json().catch(() => ({}));
@@ -158,16 +287,14 @@ export function GenieChat() {
   };
 
   const handleConfirm = async (confirmed: boolean) => {
-    if (!token || !sessionId || !pendingPreview || busy) return;
+    if ((!token && !accountUser) || !sessionId || !pendingPreview || busy) return;
     setError(null);
     setBusy(true);
     try {
       const res = await fetch(`${API_BASE}/chat/confirm`, {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-        },
+        headers: buildUnsafeHeaders(token),
+        credentials: "include",
         body: JSON.stringify({
           session_id: sessionId,
           confirmed,
@@ -209,6 +336,94 @@ export function GenieChat() {
       </header>
 
       <ServerStatusBanner />
+
+      <section className="rounded-lg border border-zinc-200 bg-zinc-50 p-4 dark:border-zinc-800 dark:bg-zinc-900/50">
+        {accountUser ? (
+          <div className="flex flex-wrap items-center justify-between gap-3 text-sm">
+            <span>
+              Signed in as <strong>{accountUser.email}</strong> ({accountUser.diet},{" "}
+              {accountUser.city})
+            </span>
+            <button
+              type="button"
+              onClick={handleLogout}
+              disabled={busy}
+              className="rounded border border-zinc-300 bg-white px-3 py-1.5 text-xs font-medium hover:bg-zinc-100 dark:border-zinc-700 dark:bg-zinc-900"
+            >
+              Log out
+            </button>
+          </div>
+        ) : (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              void handleAccountSubmit();
+            }}
+            className="flex flex-wrap items-end gap-2"
+          >
+            <div className="flex gap-1 self-center">
+              <button
+                type="button"
+                onClick={() => setAuthTab("login")}
+                className={`rounded px-2.5 py-1 text-xs font-medium ${
+                  authTab === "login"
+                    ? "bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900"
+                    : "border border-zinc-300 dark:border-zinc-700"
+                }`}
+              >
+                Log in
+              </button>
+              <button
+                type="button"
+                onClick={() => setAuthTab("signup")}
+                className={`rounded px-2.5 py-1 text-xs font-medium ${
+                  authTab === "signup"
+                    ? "bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900"
+                    : "border border-zinc-300 dark:border-zinc-700"
+                }`}
+              >
+                Sign up
+              </button>
+            </div>
+            {authTab === "signup" && (
+              <input
+                type="text"
+                value={authName}
+                onChange={(e) => setAuthName(e.target.value)}
+                placeholder="Name (optional)"
+                aria-label="Display name"
+                className="w-36 rounded border border-zinc-300 bg-white px-2.5 py-1.5 text-sm dark:border-zinc-700 dark:bg-zinc-900"
+              />
+            )}
+            <input
+              type="email"
+              value={authEmail}
+              onChange={(e) => setAuthEmail(e.target.value)}
+              placeholder="Email"
+              aria-label="Email"
+              required
+              className="w-48 rounded border border-zinc-300 bg-white px-2.5 py-1.5 text-sm dark:border-zinc-700 dark:bg-zinc-900"
+            />
+            <input
+              type="password"
+              value={authPassword}
+              onChange={(e) => setAuthPassword(e.target.value)}
+              placeholder="Password (8+ chars)"
+              aria-label="Password"
+              required
+              minLength={authTab === "signup" ? 8 : 1}
+              className="w-40 rounded border border-zinc-300 bg-white px-2.5 py-1.5 text-sm dark:border-zinc-700 dark:bg-zinc-900"
+            />
+            <button
+              type="submit"
+              disabled={busy}
+              className="rounded bg-zinc-900 px-3 py-1.5 text-sm font-medium text-white hover:bg-zinc-700 disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-900"
+            >
+              {authTab === "signup" ? "Create Account" : "Log in"}
+            </button>
+          </form>
+        )}
+      </section>
 
       <section className="flex flex-wrap items-end gap-3 rounded-lg border border-zinc-200 bg-zinc-50 p-4 dark:border-zinc-800 dark:bg-zinc-900/50">
         <label className="flex flex-col gap-1 text-xs font-medium text-zinc-600 dark:text-zinc-400">

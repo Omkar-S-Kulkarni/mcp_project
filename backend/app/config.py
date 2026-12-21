@@ -31,6 +31,10 @@ class Settings(BaseSettings):
     confirmation_ttl_seconds: int = 300
     order_stage_seconds: str = "0,15,45,90,150"
     token_pepper: str = ""
+    session_ttl_seconds: int = 604_800  # 7 days
+    session_cookie_secure: bool = False
+    auth_rate_limit: int = 20
+    auth_rate_window_seconds: int = 60
     eval_token_rate_limit: int = 120
     eval_token_rate_window_seconds: int = 60
     mcp_server_url: str = ""
@@ -52,6 +56,10 @@ class Settings(BaseSettings):
     @property
     def cors_origin_list(self) -> list[str]:
         return [origin.strip() for origin in self.cors_origins.split(",") if origin.strip()]
+
+    @property
+    def effective_cookie_secure(self) -> bool:
+        return self.session_cookie_secure or self.app_env.strip().lower() == "production"
 
     @property
     def effective_mcp_server_url(self) -> str:

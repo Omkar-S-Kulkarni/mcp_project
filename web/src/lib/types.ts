@@ -123,3 +123,20 @@ export interface ChatResponse {
   order: PlacedOrder | null;
   cart: CartState;
 }
+
+export interface UserProfile {
+  user_id: string;
+  email: string;
+  display_name: string | null;
+  city: string;
+  address: string;
+  diet: "veg" | "jain" | "eggetarian" | "nonveg";
+  allergens: string[];
+  default_budget_paise: number;
+  is_eval: boolean;
+}
+
+export interface AuthSessionResponse {
+  user: UserProfile;
+  csrf_token: string;
+}
