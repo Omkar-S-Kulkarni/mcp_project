@@ -38,6 +38,11 @@ _VAGUE_FOOD_OR_GREETING_RE = re.compile(
     re.IGNORECASE,
 )
 
+_RESTAURANT_HINT_RE = re.compile(
+    r"\b(?:from|at)\s+[a-z0-9][a-z0-9'&\-]*(?:\s+[a-z0-9][a-z0-9'&\-]*){0,4}",
+    re.IGNORECASE,
+)
+
 
 @dataclass(frozen=True, slots=True)
 class AskVsActDecision:
@@ -233,6 +238,7 @@ def evaluate_ask_vs_act(
         or parsed.min_spice is not None
         or parsed.max_spice is not None
         or _EXTRA_FOOD_HINT_RE.search(positive_text)
+        or _RESTAURANT_HINT_RE.search(positive_text)
     )
     if has_food_hint:
         return AskVsActDecision(decision="act", reason="clear_food_request")

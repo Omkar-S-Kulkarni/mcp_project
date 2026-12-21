@@ -149,7 +149,7 @@ _QTY_SHORT_RE = re.compile(
 )
 
 _DISH_CANDIDATES_RE = re.compile(
-    r"\b((?:veg|paneer|chicken|mutton|egg|prawn|fish|masala|butter|palak|dal|chana|aloo|gobi|mushroom|schezwan|hakka|tandoori|hyderabadi|malabar|fried|steamed)\s+(?:biryanis?|dosas?|idlis?|vadas?|curries|curry|pulao|noodles|rice|manchurian|momos|rolls?|kathi\s+rolls?|parathas?|naans?|rotis?|thalis?|salads?|chaat|samosas?|halwa|khichdi)|biryanis?|dosas?|idlis?|vadas?|uttapam|thalis?|curries|curry|pulao|noodles|manchurian|momos|kathi\s+rolls?|rolls?|chaat|samosas?|pav\s+bhaji|gulab\s+jamun|halwa|brownies?|salads?|khichdi|parathas?|naans?|rotis?)\b",
+    r"\b((?:veg|paneer|chicken|mutton|egg|prawn|fish|masala|butter|palak|dal|chana|aloo|gobi|mushroom|schezwan|hakka|tandoori|hyderabadi|malabar|fried|steamed)\s+(?:fried\s+rice|biryanis?|dosas?|idlis?|vadas?|curries|curry|pulao|noodles|rice|manchurian|momos|rolls?|kathi\s+rolls?|parathas?|naans?|rotis?|thalis?|salads?|chaat|samosas?|halwa|khichdi)|biryanis?|dosas?|idlis?|vadas?|uttapam|thalis?|curries|curry|pulao|noodles|manchurian|momos|kathi\s+rolls?|rolls?|chaat|samosas?|pav\s+bhaji|gulab\s+jamun|halwa|brownies?|salads?|khichdi|parathas?|naans?|rotis?)\b",
     re.IGNORECASE,
 )
 
@@ -357,6 +357,17 @@ def _extract_quantity(text: str) -> int | None:
             return 2
         if target_word not in _COMMON_NON_DISH_WORDS and raw_word in _WORD_NUMBERS:
             return _WORD_NUMBERS[raw_word]
+
+    for_m = re.search(
+        r"\bfor\s+(\d{1,2}|one|two|three|four|five|six|seven|eight|nine|ten)\b(?!\s*(?:minutes?|mins?|hours?|hrs?|rupees?|rs)\b)",
+        cleaned,
+        re.IGNORECASE,
+    )
+    if for_m:
+        tok = for_m.group(1).lower()
+        val = int(tok) if tok.isdigit() else _WORD_NUMBERS.get(tok)
+        if val is not None and 1 <= val <= 50:
+            return val
 
     return None
 

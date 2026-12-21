@@ -3,9 +3,9 @@
 **Agent: read after GUIDE.md. Update at the end of every prompt. Keep it under 150 lines; summarise old entries.**
 
 ## Now
-- Last completed prompt: P24 (Confirmation gate — 314 tests green; `core/confirmation_gate.py` `yes`/`no`/`edit`/`unclear` classifier & expiry check; `interrupt()` + `after_place` loop for >₹2,000 second yes & expiry re-preview; `"yes but make it two"` re-previews; fake-model-calls-`place_order` blocked)
+- Last completed prompt: P25 (All 40 intents, first pass — 315 tests green; `backend/evals/intents_pass1.py` + `docs/intents_pass1.md` 40/40 PASS; general fixes for `from <Restaurant>` act routing, empty-cart edit clarification, `for two` quantity, and multi-word `egg fried rice` dish extraction)
 - Next prompt: Complete live Groq fallback check (set `GROQ_API_KEY` + `GROQ_MODEL` in `.env`), user GUI order in 2 real clients (`README.md`), & public deploy (`docs/deploy.md`)
-- App state: `core/confirmation_gate.py` (`classify_confirmation_reply`, `is_preview_expired`), `agent/graph.py` (`confirm_node` + `place_node` + `after_place`), `agent/service.py` (interrupt reply routing), plus all P01–P23 features.
+- App state: `backend/evals/intents_pass1.py`, `docs/intents_pass1.md` (40/40 table + root-cause fixes), plus all P01–P24 features.
 - Working on: -
 
 ## Run it
@@ -16,7 +16,7 @@
 - Remote MCP contract suite: `uv run python -m backend.app.mcp.contract --base-url <API_BASE_URL>`
 - Run Web UI: `cd web && npm run dev` (`http://localhost:3000`, `/chat`, `/profile`)
 - Lint / format / typecheck: `uv run ruff check .`, `uv run ruff format --check .`, `uv run pyright`, `cd web && npm run lint && npx tsc --noEmit && npm run build`
-- Tests: `uv run pytest -v` (314 passed)
+- Tests: `uv run pytest -v` (315 passed)
 - Model benchmark (P20): `uv run python -m backend.app.agent.benchmark` (`docs/model_benchmark.md`)
 - Dataset report (P01): `uv run python -m backend.app.services.dataset_report`
 
@@ -82,6 +82,7 @@ Location: `data/twiggy_genie_v1/`. 120 restaurants (`R001`–`R120`, 20/city, 8 
 | P22 | Migration `234b1035b2cb` (`langgraph_checkpoints`, `langgraph_checkpoint_writes`), `SqlAlchemyCheckpointSaver`, `chat_history.py`, `core/conversation.py` + `handle_edit_node` | Resolves `"it"`/`"the second one"`/`"same again"`, edits (`make it two`, `remove`, `swap`, `change address`, `start over`), summarizes long history, survives restarts |
 | P23 | Pure `core/ask_vs_act.py` (`evaluate_ask_vs_act`, `build_empty_results_clarification`), `route` + `clarify` nodes & `SYSTEM_PROMPT` rules in `agent/graph.py` | Acts on clear/reversible requests, asks <=1 question on missing hints/ties/cross-restaurant/order, never offers diet/allergen relaxation on empty results |
 | P24 | Pure `core/confirmation_gate.py` (`classify_confirmation_reply`, `is_preview_expired`), `after_place` re-preview/2nd-yes loop, `service.py` interrupt reply routing | Classifies `yes`/`no`/`edit`/`unclear`, re-previews on edit or expiry, enforces 2nd yes >₹2,000, blocks `place_order` even if fake model always calls it |
+| P25 | General fixes (`_RESTAURANT_HINT_RE`, empty-cart edit clarify, `for <N>` qty, `egg fried rice` dish regex, prompt cuisine hint) + `evals/intents_pass1.py` | 40/40 dataset intents pass with zero intent-specific code (`docs/intents_pass1.md`) |
 
 ## Known issues and open questions
 - **Action needed from user**: create public GitHub repo + Neon + Render + Vercel (`docs/deploy.md`) for live public URL check (P07).
@@ -93,7 +94,8 @@ Location: `data/twiggy_genie_v1/`. 120 restaurants (`R001`–`R120`, 20/city, 8 
 |---|---|---|---|---|---|---|---|
 
 ## Session log (newest first)
-- P24 | done | `core/confirmation_gate.py` (`yes`/`no`/`edit`/`unclear` + expiry check), `after_place` re-preview & >₹2,000 2nd-yes loop, `service.py` interrupt routing, 314 tests green (incl. fake-model guard & live probe) | - | pending commit
+- P25 | done | Walked all 40 dataset intents (`backend/evals/intents_pass1.py` -> `docs/intents_pass1.md`, 40/40 PASS); fixed `from <Restaurant>` act routing, empty-cart edit clarify, `for <N>` qty, and `egg fried rice` extraction; 315 tests green | - | pending commit
+- P24 | done | `core/confirmation_gate.py` (`yes`/`no`/`edit`/`unclear` + expiry check), `after_place` re-preview & >₹2,000 2nd-yes loop, `service.py` interrupt routing, 314 tests green (incl. fake-model guard & live probe) | - | 3cdb1e8
 - P23 | done | Pure `core/ask_vs_act.py` + `route`/`clarify` LangGraph nodes + prompt rules, <=1 question per ambiguity, empty results offer only price/ETA relaxation, 15 ambiguous + 15 clear cases + live probe verified | - | 6e9618c
 - P22 | done | Persistent `ChatSession`/`Message`/`SqlAlchemyCheckpointSaver` (`234b1035b2cb`), `core/conversation.py` + `handle_edit_node` (`it`/`second one`/`same again`, qty/remove/swap/address/start over, history summarization), 261 tests green, live 8-turn probe verified | - | 15e7e19
 - P21 | done | Pure constraint extractor (`core/constraints.py`: price, `per_dish` vs `order` budget scope, ETA, spice, diet, cuisine, qty, exclusions), `extract_constraints` LangGraph node + session tighten-only persistence; 259 tests green, live brief-sentence probe verified | - | f211924

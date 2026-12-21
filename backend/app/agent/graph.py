@@ -51,7 +51,8 @@ SYSTEM_PROMPT = (
     "or cross-restaurant conflict). Ordering always requires preview_order + user Confirm. "
     "If a search returns 0 results, offer to relax ONLY price or delivery time (ETA) — NEVER offer "
     "to relax diet or allergens. "
-    "When the user wants to order a dish, search for matching safe options, "
+    "When the user wants to order a dish, search for matching safe options "
+    "(pass dish_query without restricting cuisine unless they asked for a cuisine), "
     "add the best safe match to the cart, and call preview_order. "
     "You do NOT have access to place_order — the user must click Confirm on the preview card. "
     "Keep replies brief and clear."
@@ -398,7 +399,15 @@ def build_genie_graph(
                 active_dish_id=active_dish_id,
             )
             if target is None or not target.get("id"):
-                return {"edit_handled": False}
+                return {
+                    "edit_handled": True,
+                    "route_decision": "clarify",
+                    "messages": [
+                        AIMessage(
+                            content="Your cart is empty and there is no recent dish to update. What dish or cuisine would you like to order?"
+                        )
+                    ],
+                }
             dish_id = str(target["id"])
             t0 = time.perf_counter()
             updated_cart = await cart_ops.update_item_quantity(dish_id, intent.quantity)
@@ -435,7 +444,15 @@ def build_genie_graph(
                 active_dish_id=active_dish_id,
             )
             if target is None or not target.get("id"):
-                return {"edit_handled": False}
+                return {
+                    "edit_handled": True,
+                    "route_decision": "clarify",
+                    "messages": [
+                        AIMessage(
+                            content="Your cart is empty and there is no recent dish to update. What dish or cuisine would you like to order?"
+                        )
+                    ],
+                }
             dish_id = str(target["id"])
             t0 = time.perf_counter()
             updated_cart = await cart_ops.remove_item(dish_id)
@@ -597,7 +614,15 @@ def build_genie_graph(
                 active_dish_id=active_dish_id,
             )
             if target is None or not target.get("id"):
-                return {"edit_handled": False}
+                return {
+                    "edit_handled": True,
+                    "route_decision": "clarify",
+                    "messages": [
+                        AIMessage(
+                            content="Your cart is empty and there is no recent dish to update. What dish or cuisine would you like to order?"
+                        )
+                    ],
+                }
             dish_id = str(target["id"])
             qty = int((state.get("extracted_constraints") or {}).get("quantity") or 1)
             ac_payload, ac_status = await _invoke_mcp(
