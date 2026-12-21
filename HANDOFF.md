@@ -3,9 +3,9 @@
 **Agent: read after GUIDE.md. Update at the end of every prompt. Keep it under 150 lines; summarise old entries.**
 
 ## Now
-- Last completed prompt: P22 (Conversation state and edits — 261 tests green; persistent `ChatSession`, `Message`, and `SqlAlchemyCheckpointSaver` migration `234b1035b2cb`; reference resolution `"it"` / `"the second one"` / `"same again"`; `"make it two"`, remove, swap, change address, start over; long-history summarization; scripted 8-turn + restart verified)
+- Last completed prompt: P23 (Ask versus act — 295 tests green; pure `core/ask_vs_act.py` decision rule + prompt; `route` & `clarify` LangGraph nodes; <=1 question per ambiguity; empty results offer only price/ETA relaxation; 15 ambiguous + 15 clear cases verified)
 - Next prompt: Complete live Groq fallback check (set `GROQ_API_KEY` + `GROQ_MODEL` in `.env`), user GUI order in 2 real clients (`README.md`), & public deploy (`docs/deploy.md`)
-- App state: `db/checkpointer.py` (`SqlAlchemyCheckpointSaver`), `services/chat_history.py`, `core/conversation.py` (`detect_edit_intent`, `resolve_dish_reference`, `summarize_conversation_history`), `agent/graph.py` (`handle_edit_node`), `/chat/sessions` endpoints, plus all P01–P21 features.
+- App state: `core/ask_vs_act.py` (`evaluate_ask_vs_act`, `build_empty_results_clarification`), `agent/graph.py` (`route` + `clarify` nodes, empty/conflict hints, Ask-vs-Act prompt), plus all P01–P22 features.
 - Working on: -
 
 ## Run it
@@ -16,7 +16,7 @@
 - Remote MCP contract suite: `uv run python -m backend.app.mcp.contract --base-url <API_BASE_URL>`
 - Run Web UI: `cd web && npm run dev` (`http://localhost:3000`, `/chat`, `/profile`)
 - Lint / format / typecheck: `uv run ruff check .`, `uv run ruff format --check .`, `uv run pyright`, `cd web && npm run lint && npx tsc --noEmit && npm run build`
-- Tests: `uv run pytest -v` (261 passed)
+- Tests: `uv run pytest -v` (295 passed)
 - Model benchmark (P20): `uv run python -m backend.app.agent.benchmark` (`docs/model_benchmark.md`)
 - Dataset report (P01): `uv run python -m backend.app.services.dataset_report`
 
@@ -80,6 +80,7 @@ Location: `data/twiggy_genie_v1/`. 120 restaurants (`R001`–`R120`, 20/city, 8 
 | P20 | `agent/router.py` (OpenRouter→Groq, `Retry-After`, `live|record|replay`, `twiggy.llm` token/latency/cost logs), `agent/benchmark.py` (10-intent benchmark), `graph.py` schema arg validation+1 repair & step limit | Selected `scaledown/toolcall-fast:free` (10/10, 2.8s p50) over `nemotron` (10/10, 5.0s); clean `503 LLM_UNAVAILABLE` with 0 partial orders when providers fail |
 | P21 | Pure `core/constraints.py` (price, `per_dish` vs `order` budget scope, ETA, spice, diet, cuisine, qty, allergen/keyword exclusions), `extract_constraints` LangGraph node, session tighten-only persistence | Brief sentence + 20 phrasing tests pass; session allergens & stricter diet persist across turns and tighten tool calls |
 | P22 | Migration `234b1035b2cb` (`langgraph_checkpoints`, `langgraph_checkpoint_writes`), `SqlAlchemyCheckpointSaver`, `chat_history.py`, `core/conversation.py` + `handle_edit_node` | Resolves `"it"`/`"the second one"`/`"same again"`, edits (`make it two`, `remove`, `swap`, `change address`, `start over`), summarizes long history, survives restarts |
+| P23 | Pure `core/ask_vs_act.py` (`evaluate_ask_vs_act`, `build_empty_results_clarification`), `route` + `clarify` nodes & `SYSTEM_PROMPT` rules in `agent/graph.py` | Acts on clear/reversible requests, asks <=1 question on missing hints/ties/cross-restaurant/order, never offers diet/allergen relaxation on empty results |
 
 ## Known issues and open questions
 - **Action needed from user**: create public GitHub repo + Neon + Render + Vercel (`docs/deploy.md`) for live public URL check (P07).
@@ -91,7 +92,8 @@ Location: `data/twiggy_genie_v1/`. 120 restaurants (`R001`–`R120`, 20/city, 8 
 |---|---|---|---|---|---|---|---|
 
 ## Session log (newest first)
-- P22 | done | Persistent `ChatSession`/`Message`/`SqlAlchemyCheckpointSaver` (`234b1035b2cb`), `core/conversation.py` + `handle_edit_node` (`it`/`second one`/`same again`, qty/remove/swap/address/start over, history summarization), 261 tests green, live 8-turn probe verified | - | pending commit
+- P23 | done | Pure `core/ask_vs_act.py` + `route`/`clarify` LangGraph nodes + prompt rules, <=1 question per ambiguity, empty results offer only price/ETA relaxation, 15 ambiguous + 15 clear cases + live probe verified | - | pending commit
+- P22 | done | Persistent `ChatSession`/`Message`/`SqlAlchemyCheckpointSaver` (`234b1035b2cb`), `core/conversation.py` + `handle_edit_node` (`it`/`second one`/`same again`, qty/remove/swap/address/start over, history summarization), 261 tests green, live 8-turn probe verified | - | 15e7e19
 - P21 | done | Pure constraint extractor (`core/constraints.py`: price, `per_dish` vs `order` budget scope, ETA, spice, diet, cuisine, qty, exclusions), `extract_constraints` LangGraph node + session tighten-only persistence; 259 tests green, live brief-sentence probe verified | - | f211924
 - P20 | partial (router/benchmark/tests done; live Groq cloud key not in `.env`) | Discovery + 10-intent benchmark (`scaledown/toolcall-fast:free` 100% 2.8s p50), OpenRouter→Groq fallback, `Retry-After`, Pydantic/JSON-schema arg validation + 1 repair, step limit, `record`/`replay`, token/latency/cost logs; 236 tests green | User `GROQ_API_KEY` for live Groq | b8d922d
 - P19 | partial (Inspector CLI + `mcp-remote` bridge verified; awaiting user GUI orders in 2 clients) | `README.md` ("Get a test token" + Inspector, Cursor, Claude Desktop), Windows-safe `mcp-remote` `Authorization:${AUTH_HEADER}` + `--allow-http` config, 231 tests green, live Inspector CLI & `mcp-remote` orders verified | User GUI order in 2 clients | pending commit
