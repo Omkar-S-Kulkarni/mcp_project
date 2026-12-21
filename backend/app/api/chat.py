@@ -2,18 +2,33 @@
 
 from __future__ import annotations
 
-from typing import Annotated
+from typing import Annotated, Any
+from uuid import uuid4
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from sqlalchemy.orm import Session
 
 from backend.app.agent.service import confirm_chat_order, run_chat_turn
 from backend.app.api.auth import SESSION_COOKIE_NAME, get_current_user
+from backend.app.db.checkpointer import SqlAlchemyCheckpointSaver
+from backend.app.db.session import get_db, get_session_factory
 from backend.app.schemas.chat import ChatRequest, ChatResponse, ConfirmOrderRequest
 from backend.app.services.auth import AuthenticatedUser
+from backend.app.services.chat_history import (
+    append_chat_message,
+    ensure_chat_session,
+    get_user_chat_session_detail,
+    list_user_chat_sessions,
+    update_chat_session_constraints,
+)
 
 router = APIRouter(tags=["chat"])
 _bearer_scheme = HTTPBearer(auto_error=False)
+
+
+def _get_checkpointer() -> SqlAlchemyCheckpointSaver:
+    return SqlAlchemyCheckpointSaver(get_session_factory())
 
 
 def _extract_mcp_token(
@@ -31,14 +46,34 @@ async def chat_endpoint(
     request: Request,
     user: Annotated[AuthenticatedUser, Depends(get_current_user)],
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer_scheme)],
+    db: Annotated[Session, Depends(get_db)],
 ) -> ChatResponse:
     token = _extract_mcp_token(request, credentials)
-    return await run_chat_turn(
+    sid = body.session_id.strip() if body.session_id and body.session_id.strip() else str(uuid4())
+    ensure_chat_session(db, user, session_id=sid, title_hint=body.message)
+    append_chat_message(db, session_id=sid, role="user", content=body.message)
+
+    resp = await run_chat_turn(
         user=user,
         bearer_token=token,
         message=body.message,
-        session_id=body.session_id,
+        session_id=sid,
+        checkpointer=_get_checkpointer(),
     )
+    append_chat_message(
+        db,
+        session_id=sid,
+        role="assistant",
+        content=resp.reply,
+        tool_trace=[t.model_dump() for t in resp.tool_trace],
+    )
+    if resp.extracted_constraints:
+        update_chat_session_constraints(
+            db,
+            session_id=sid,
+            session_constraints=resp.extracted_constraints,
+        )
+    return resp
 
 
 @router.post("/chat/confirm", response_model=ChatResponse)
@@ -47,12 +82,40 @@ async def chat_confirm_endpoint(
     request: Request,
     user: Annotated[AuthenticatedUser, Depends(get_current_user)],
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer_scheme)],
+    db: Annotated[Session, Depends(get_db)],
 ) -> ChatResponse:
     token = _extract_mcp_token(request, credentials)
-    return await confirm_chat_order(
+    ensure_chat_session(db, user, session_id=body.session_id)
+    resp = await confirm_chat_order(
         user=user,
         bearer_token=token,
         session_id=body.session_id,
         confirmed=body.confirmed,
         confirm_high_value=body.confirm_high_value,
+        checkpointer=_get_checkpointer(),
     )
+    append_chat_message(
+        db,
+        session_id=body.session_id,
+        role="assistant",
+        content=resp.reply,
+        tool_trace=[t.model_dump() for t in resp.tool_trace],
+    )
+    return resp
+
+
+@router.get("/chat/sessions")
+def list_sessions_endpoint(
+    user: Annotated[AuthenticatedUser, Depends(get_current_user)],
+    db: Annotated[Session, Depends(get_db)],
+) -> list[dict[str, Any]]:
+    return list_user_chat_sessions(db, user)
+
+
+@router.get("/chat/sessions/{session_id}")
+def get_session_endpoint(
+    session_id: str,
+    user: Annotated[AuthenticatedUser, Depends(get_current_user)],
+    db: Annotated[Session, Depends(get_db)],
+) -> dict[str, Any]:
+    return get_user_chat_session_detail(db, user, session_id)

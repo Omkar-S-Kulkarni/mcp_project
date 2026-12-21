@@ -320,7 +320,7 @@ def test_unknown_city_returns_clear_message_rest_and_preview(
         select(Dish).where(Dish.restaurant_id == open_rest.id, Dish.veg_type == "veg")
     )
     assert veg_dish is not None
-    add_to_cart(session, user, dish_id=veg_dish.id, quantity=1)
+    add_to_cart(session, user, dish_id=veg_dish.id, quantity=1, now=OPEN_DAYTIME)
     preview = preview_order(session, user, now=OPEN_DAYTIME)
     assert preview.eta_breakdown is not None
     assert preview.eta_breakdown.location_source == "fallback"
@@ -353,8 +353,8 @@ def test_preview_and_place_use_max_prep_and_return_breakdown(
     fast_dish, slow_dish = dishes[0], dishes[-1]
     assert slow_dish.prep_minutes > fast_dish.prep_minutes
 
-    add_to_cart(session, user, dish_id=fast_dish.id, quantity=1)
-    add_to_cart(session, user, dish_id=slow_dish.id, quantity=1)
+    add_to_cart(session, user, dish_id=fast_dish.id, quantity=1, now=OPEN_DAYTIME)
+    add_to_cart(session, user, dish_id=slow_dish.id, quantity=1, now=OPEN_DAYTIME)
 
     preview = preview_order(session, user, now=OPEN_DAYTIME)
     assert preview.eta_breakdown is not None

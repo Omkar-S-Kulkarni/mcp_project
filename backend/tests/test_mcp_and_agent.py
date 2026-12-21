@@ -8,8 +8,10 @@ import socket
 import threading
 import time
 from collections.abc import Generator
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import httpx
 import pytest
@@ -29,11 +31,13 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 from backend.app.agent.graph import _extract_json_payload, build_genie_graph
+from backend.app.api.clock import get_clock
 from backend.app.api.main import create_app
 from backend.app.config import get_settings
 from backend.app.db.models import Dish, Order
 from backend.app.db.seed import DEFAULT_DATA_DIR, seed_from_dir
 from backend.app.db.session import get_engine, get_session_factory, make_engine
+from backend.app.mcp.server import reset_mcp_clock, set_mcp_clock
 from backend.app.schemas.auth import EvalTokenRequest
 from backend.app.services.auth import create_eval_user_and_token
 
@@ -57,6 +61,9 @@ def _seed_temp_db(tmp_path: Path) -> str:
     return db_url
 
 
+_OPEN_TIME = datetime(2026, 12, 21, 19, 0, tzinfo=ZoneInfo("Asia/Kolkata")).astimezone(UTC)
+
+
 @pytest.fixture()
 def live_mcp_server(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -67,6 +74,7 @@ def live_mcp_server(
     monkeypatch.setenv("OPENROUTER_MODEL", "")
     get_settings.cache_clear()
     get_engine.cache_clear()
+    set_mcp_clock(lambda: _OPEN_TIME)
 
     # Create a veg user in Hyderabad (where veg biryani under Rs 300 exists) and a peanut-allergic user.
     with get_session_factory()() as session:
@@ -81,6 +89,7 @@ def live_mcp_server(
 
     port = _free_port()
     app = create_app()
+    app.dependency_overrides[get_clock] = lambda: lambda: _OPEN_TIME
     config = uvicorn.Config(app, host="127.0.0.1", port=port, log_level="error")
     server = uvicorn.Server(config)
     thread = threading.Thread(target=server.run, daemon=True)
@@ -103,6 +112,7 @@ def live_mcp_server(
     finally:
         server.should_exit = True
         thread.join(timeout=5)
+        reset_mcp_clock()
         get_engine().dispose()
         get_engine.cache_clear()
         get_settings.cache_clear()

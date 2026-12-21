@@ -17,6 +17,11 @@ from langgraph.types import interrupt
 from pydantic import BaseModel, ValidationError
 
 from backend.app.core.constraints import extract_constraints, tighten_session_constraints
+from backend.app.core.conversation import (
+    detect_edit_intent,
+    resolve_dish_reference,
+    summarize_conversation_history,
+)
 from backend.app.core.safety import DIET_STRICTNESS, Diet, SafetyConstraints
 from backend.app.core.security import redact_secrets
 
@@ -59,6 +64,11 @@ class GenieState(TypedDict, total=False):
     session_excluded_keywords: list[str]
     session_budget_paise: int | None
     extracted_constraints: dict[str, Any]
+    last_search_dishes: list[dict[str, Any]]
+    active_dish_id: str | None
+    session_delivery_address: str | None
+    history_summary: str | None
+    edit_handled: bool
 
 
 def _extract_json_payload(raw_output: Any) -> dict[str, Any] | None:
@@ -175,12 +185,32 @@ def _parse_profile_from_context(user_context: str) -> SafetyConstraints:
     return SafetyConstraints(diet=diet, allergens=allergens)
 
 
+def _collect_dishes_from_payload(
+    tool_name: str, payload: dict[str, Any] | None
+) -> list[dict[str, Any]]:
+    if not isinstance(payload, dict):
+        return []
+    dishes: list[dict[str, Any]] = []
+    if tool_name == "search_restaurants":
+        for rest in payload.get("items") or []:
+            if isinstance(rest, dict):
+                for d in rest.get("matching_dishes") or []:
+                    if isinstance(d, dict) and d.get("id"):
+                        dishes.append(d)
+    elif tool_name == "get_menu":
+        for d in payload.get("items") or []:
+            if isinstance(d, dict) and d.get("id"):
+                dishes.append(d)
+    return dishes
+
+
 def build_genie_graph(
     *,
     model: Any,
     mcp_tools: Sequence[BaseTool],
     checkpointer: BaseCheckpointSaver[Any],
     max_steps: int = 8,
+    cart_ops: Any = None,
 ) -> Any:
     """Compile the Genie LangGraph StateGraph using tools loaded via MCP."""
     tools_by_name: dict[str, BaseTool] = {t.name: t for t in mcp_tools}
@@ -227,19 +257,389 @@ def build_genie_graph(
             "extracted_constraints": summary,
         }
 
+    async def _invoke_mcp(
+        tool_name: str,
+        tool_args: dict[str, Any],
+        trace: list[dict[str, Any]],
+    ) -> tuple[dict[str, Any] | None, str]:
+        tool = tools_by_name.get(tool_name)
+        if tool is None:
+            err = {"code": "TOOL_MISSING", "message": f"Tool '{tool_name}' is unavailable."}
+            trace.append(
+                {
+                    "name": tool_name,
+                    "args": tool_args,
+                    "duration_ms": 0.0,
+                    "status": "error",
+                    "summary": err["message"],
+                }
+            )
+            return err, "error"
+        t0 = time.perf_counter()
+        status = "ok"
+        try:
+            raw_res = await tool.ainvoke(tool_args)
+            payload = _extract_json_payload(raw_res)
+            if payload and "code" in payload and "message" in payload:
+                status = "error"
+            summary = _summarize_tool_output(tool_name, payload, raw_res)
+        except Exception as exc:
+            status = "error"
+            payload = {"code": "TOOL_ERROR", "message": redact_secrets(str(exc), ())[:300]}
+            summary = payload["message"]
+        trace.append(
+            {
+                "name": tool_name,
+                "args": tool_args,
+                "duration_ms": round((time.perf_counter() - t0) * 1000, 1),
+                "status": status,
+                "summary": summary,
+            }
+        )
+        return payload, status
+
+    async def handle_edit_node(state: GenieState) -> dict[str, Any]:
+        last_human = ""
+        for msg in reversed(state.get("messages") or []):
+            if isinstance(msg, HumanMessage) and isinstance(msg.content, str):
+                last_human = msg.content
+                break
+
+        intent = detect_edit_intent(last_human)
+        if intent is None:
+            return {"edit_handled": False}
+
+        trace = list(state.get("tool_trace") or [])
+        last_dishes = list(state.get("last_search_dishes") or [])
+        active_dish_id = state.get("active_dish_id")
+        delivery_addr = state.get("session_delivery_address")
+        sess_diet = state.get("session_diet")
+
+        if intent.action == "start_over" and cart_ops is not None:
+            t0 = time.perf_counter()
+            await cart_ops.clear_cart()
+            trace.append(
+                {
+                    "name": "clear_cart",
+                    "args": {},
+                    "duration_ms": round((time.perf_counter() - t0) * 1000, 1),
+                    "status": "ok",
+                    "summary": "Cleared cart",
+                }
+            )
+            return {
+                "edit_handled": True,
+                "tool_trace": trace,
+                "pending_preview": None,
+                "active_dish_id": None,
+                "messages": [
+                    AIMessage(
+                        content="I cleared your cart so we can start over. What would you like to order?"
+                    )
+                ],
+            }
+
+        cart_payload, _ = await _invoke_mcp("view_cart", {}, trace)
+        cart_items = list((cart_payload or {}).get("items") or [])
+
+        if intent.action == "change_address" and intent.address:
+            new_addr = intent.address
+            if not cart_items:
+                return {
+                    "edit_handled": True,
+                    "tool_trace": trace,
+                    "session_delivery_address": new_addr,
+                    "messages": [
+                        AIMessage(
+                            content=f"Delivery address updated to {new_addr}. Tell me what you'd like to order."
+                        )
+                    ],
+                }
+            prev_payload, prev_status = await _invoke_mcp(
+                "preview_order", {"delivery_address": new_addr}, trace
+            )
+            if prev_status == "ok" and prev_payload and prev_payload.get("confirmation_id"):
+                return {
+                    "edit_handled": True,
+                    "tool_trace": trace,
+                    "session_delivery_address": new_addr,
+                    "pending_preview": prev_payload,
+                    "messages": [
+                        AIMessage(
+                            content=f"Updated delivery address to {new_addr} and refreshed your preview."
+                        )
+                    ],
+                }
+            err_msg = (prev_payload or {}).get("message", "Could not update preview.")
+            return {
+                "edit_handled": True,
+                "tool_trace": trace,
+                "session_delivery_address": new_addr,
+                "messages": [AIMessage(content=f"Updated address to {new_addr}, but: {err_msg}")],
+            }
+
+        if intent.action == "set_quantity" and intent.quantity and cart_ops is not None:
+            target = resolve_dish_reference(
+                intent.target_text or "it",
+                last_search_dishes=last_dishes,
+                cart_items=cart_items,
+                active_dish_id=active_dish_id,
+            )
+            if target is None or not target.get("id"):
+                return {"edit_handled": False}
+            dish_id = str(target["id"])
+            t0 = time.perf_counter()
+            updated_cart = await cart_ops.update_item_quantity(dish_id, intent.quantity)
+            trace.append(
+                {
+                    "name": "update_cart_item",
+                    "args": {"dish_id": dish_id, "quantity": intent.quantity},
+                    "duration_ms": round((time.perf_counter() - t0) * 1000, 1),
+                    "status": "ok",
+                    "summary": f"Cart: {updated_cart.get('item_count', intent.quantity)} item(s), Rs {updated_cart.get('subtotal_paise', 0) / 100:.0f}",
+                }
+            )
+            prev_args = {"delivery_address": delivery_addr} if delivery_addr else {}
+            prev_payload, prev_status = await _invoke_mcp("preview_order", prev_args, trace)
+            if prev_status == "ok" and prev_payload and prev_payload.get("confirmation_id"):
+                return {
+                    "edit_handled": True,
+                    "tool_trace": trace,
+                    "active_dish_id": dish_id,
+                    "pending_preview": prev_payload,
+                    "messages": [
+                        AIMessage(
+                            content=f"Updated {target.get('name', dish_id)} to quantity {intent.quantity}."
+                        )
+                    ],
+                }
+            return {"edit_handled": True, "tool_trace": trace, "active_dish_id": dish_id}
+
+        if intent.action == "remove" and intent.target_text and cart_ops is not None:
+            target = resolve_dish_reference(
+                intent.target_text,
+                last_search_dishes=last_dishes,
+                cart_items=cart_items,
+                active_dish_id=active_dish_id,
+            )
+            if target is None or not target.get("id"):
+                return {"edit_handled": False}
+            dish_id = str(target["id"])
+            t0 = time.perf_counter()
+            updated_cart = await cart_ops.remove_item(dish_id)
+            trace.append(
+                {
+                    "name": "remove_cart_item",
+                    "args": {"dish_id": dish_id},
+                    "duration_ms": round((time.perf_counter() - t0) * 1000, 1),
+                    "status": "ok",
+                    "summary": f"Removed {target.get('name', dish_id)}",
+                }
+            )
+            if updated_cart.get("item_count", 0) > 0:
+                prev_args = {"delivery_address": delivery_addr} if delivery_addr else {}
+                prev_payload, prev_status = await _invoke_mcp("preview_order", prev_args, trace)
+                if prev_status == "ok" and prev_payload and prev_payload.get("confirmation_id"):
+                    return {
+                        "edit_handled": True,
+                        "tool_trace": trace,
+                        "active_dish_id": None,
+                        "pending_preview": prev_payload,
+                        "messages": [
+                            AIMessage(
+                                content=f"Removed {target.get('name', dish_id)} from your cart."
+                            )
+                        ],
+                    }
+            return {
+                "edit_handled": True,
+                "tool_trace": trace,
+                "active_dish_id": None,
+                "pending_preview": None,
+                "messages": [
+                    AIMessage(
+                        content=f"Removed {target.get('name', dish_id)}. Your cart is now empty."
+                    )
+                ],
+            }
+
+        if (
+            intent.action == "swap"
+            and intent.target_text
+            and intent.replacement_text
+            and cart_ops is not None
+        ):
+            old_target = resolve_dish_reference(
+                intent.target_text,
+                last_search_dishes=last_dishes,
+                cart_items=cart_items,
+                active_dish_id=active_dish_id,
+            )
+            if old_target is None or not old_target.get("id"):
+                return {"edit_handled": False}
+            old_id = str(old_target["id"])
+            old_qty = int(old_target.get("quantity") or 1)
+
+            search_args: dict[str, Any] = {"dish_query": intent.replacement_text, "limit": 8}
+            if isinstance(sess_diet, str) and sess_diet in DIET_STRICTNESS:
+                search_args["diet"] = sess_diet
+            sr_payload, sr_status = await _invoke_mcp("search_restaurants", search_args, trace)
+            candidates = _collect_dishes_from_payload("search_restaurants", sr_payload)
+            if sr_status != "ok" or not candidates:
+                return {
+                    "edit_handled": True,
+                    "tool_trace": trace,
+                    "messages": [
+                        AIMessage(
+                            content=f"I could not find a safe match for '{intent.replacement_text}' to swap in."
+                        )
+                    ],
+                }
+            new_dish = candidates[0]
+            new_id = str(new_dish["id"])
+
+            t0 = time.perf_counter()
+            await cart_ops.remove_item(old_id)
+            trace.append(
+                {
+                    "name": "remove_cart_item",
+                    "args": {"dish_id": old_id},
+                    "duration_ms": round((time.perf_counter() - t0) * 1000, 1),
+                    "status": "ok",
+                    "summary": f"Removed {old_target.get('name', old_id)}",
+                }
+            )
+            ac_payload, ac_status = await _invoke_mcp(
+                "add_to_cart", {"dish_id": new_id, "quantity": old_qty}, trace
+            )
+            if ac_status != "ok":
+                return {
+                    "edit_handled": True,
+                    "tool_trace": trace,
+                    "last_search_dishes": candidates,
+                    "messages": [
+                        AIMessage(
+                            content=(ac_payload or {}).get(
+                                "message", "Could not add replacement dish."
+                            )
+                        )
+                    ],
+                }
+            prev_args = {"delivery_address": delivery_addr} if delivery_addr else {}
+            prev_payload, prev_status = await _invoke_mcp("preview_order", prev_args, trace)
+            return {
+                "edit_handled": True,
+                "tool_trace": trace,
+                "last_search_dishes": candidates,
+                "active_dish_id": new_id,
+                "pending_preview": prev_payload if prev_status == "ok" else None,
+                "messages": [
+                    AIMessage(
+                        content=f"Swapped {old_target.get('name', old_id)} for {new_dish.get('name', new_id)}."
+                    )
+                ],
+            }
+
+        if intent.action == "same_again" and cart_ops is not None:
+            t0 = time.perf_counter()
+            orders = await cart_ops.list_orders()
+            trace.append(
+                {
+                    "name": "list_orders",
+                    "args": {},
+                    "duration_ms": round((time.perf_counter() - t0) * 1000, 1),
+                    "status": "ok",
+                    "summary": f"Found {len(orders)} past order(s)",
+                }
+            )
+            if not orders or not orders[0].get("items"):
+                return {
+                    "edit_handled": True,
+                    "tool_trace": trace,
+                    "messages": [AIMessage(content="You have no previous orders to repeat yet.")],
+                }
+            last_order = orders[0]
+            if cart_items:
+                await cart_ops.clear_cart()
+            last_added_id: str | None = None
+            for item in last_order["items"]:
+                d_id = str(item["dish_id"])
+                qty = int(item.get("quantity") or 1)
+                await _invoke_mcp("add_to_cart", {"dish_id": d_id, "quantity": qty}, trace)
+                last_added_id = d_id
+            prev_args = {"delivery_address": delivery_addr} if delivery_addr else {}
+            prev_payload, prev_status = await _invoke_mcp("preview_order", prev_args, trace)
+            return {
+                "edit_handled": True,
+                "tool_trace": trace,
+                "active_dish_id": last_added_id,
+                "pending_preview": prev_payload if prev_status == "ok" else None,
+                "messages": [AIMessage(content="Loaded your previous order into the cart.")],
+            }
+
+        if intent.action == "add_ref" and intent.target_text:
+            target = resolve_dish_reference(
+                intent.target_text,
+                last_search_dishes=last_dishes,
+                cart_items=cart_items,
+                active_dish_id=active_dish_id,
+            )
+            if target is None or not target.get("id"):
+                return {"edit_handled": False}
+            dish_id = str(target["id"])
+            qty = int((state.get("extracted_constraints") or {}).get("quantity") or 1)
+            ac_payload, ac_status = await _invoke_mcp(
+                "add_to_cart", {"dish_id": dish_id, "quantity": qty}, trace
+            )
+            if ac_status != "ok":
+                return {
+                    "edit_handled": True,
+                    "tool_trace": trace,
+                    "messages": [
+                        AIMessage(content=(ac_payload or {}).get("message", "Could not add dish."))
+                    ],
+                }
+            prev_args = {"delivery_address": delivery_addr} if delivery_addr else {}
+            prev_payload, prev_status = await _invoke_mcp("preview_order", prev_args, trace)
+            return {
+                "edit_handled": True,
+                "tool_trace": trace,
+                "active_dish_id": dish_id,
+                "pending_preview": prev_payload if prev_status == "ok" else None,
+                "messages": [
+                    AIMessage(content=f"Added {target.get('name', dish_id)} to your cart.")
+                ],
+            }
+
+        return {"edit_handled": False}
+
     async def agent_node(state: GenieState) -> dict[str, Any]:
         constraints_hint = json.dumps(state.get("extracted_constraints") or {}, ensure_ascii=False)
-        sys_text = (
-            f"{SYSTEM_PROMPT}\nUser profile: {state.get('user_context', '')}\n"
-            f"Active tightened constraints: {constraints_hint}"
+        summary_text, recent_messages = summarize_conversation_history(
+            state.get("messages") or [], max_recent_messages=8
         )
-        messages: list[BaseMessage] = [
-            SystemMessage(content=sys_text),
-            *(state.get("messages") or []),
+        dish_hints = [
+            f"{i + 1}. {d.get('name')} (id={d.get('id')}, Rs {int(d.get('price_paise', 0)) // 100})"
+            for i, d in enumerate((state.get("last_search_dishes") or [])[:6])
         ]
+        extra_parts = [f"Active tightened constraints: {constraints_hint}"]
+        if summary_text:
+            extra_parts.append(summary_text)
+        if dish_hints:
+            extra_parts.append("Recent search dishes: " + "; ".join(dish_hints))
+        if state.get("session_delivery_address"):
+            extra_parts.append(f"Session delivery address: {state.get('session_delivery_address')}")
+
+        sys_text = f"{SYSTEM_PROMPT}\nUser profile: {state.get('user_context', '')}\n" + "\n".join(
+            extra_parts
+        )
+        messages: list[BaseMessage] = [SystemMessage(content=sys_text), *recent_messages]
         response = await bound_model.ainvoke(messages)
         steps = int(state.get("agent_steps") or 0) + 1
-        return {"messages": [response], "agent_steps": steps}
+        out: dict[str, Any] = {"messages": [response], "agent_steps": steps}
+        if summary_text:
+            out["history_summary"] = summary_text
+        return out
 
     async def tools_node(state: GenieState) -> dict[str, Any]:
         last_ai = _last_ai_message(state.get("messages") or [])
@@ -347,6 +747,10 @@ def build_genie_graph(
                     req_budget = validated_args.get("max_budget_rupees")
                     if not isinstance(req_budget, int) or cap_rupees < req_budget:
                         validated_args["max_budget_rupees"] = cap_rupees
+                if state.get("session_delivery_address") and not validated_args.get(
+                    "delivery_address"
+                ):
+                    validated_args["delivery_address"] = state.get("session_delivery_address")
 
             t0 = time.perf_counter()
             status = "ok"
@@ -378,11 +782,29 @@ def build_genie_graph(
             )
             tool_messages.append(ToolMessage(content=content, tool_call_id=call_id, name=name))
 
+        last_dishes = list(state.get("last_search_dishes") or [])
+        active_dish = state.get("active_dish_id")
+        for tr_entry, t_msg in zip(trace[-len(tool_messages) :], tool_messages, strict=False):
+            if tr_entry.get("status") != "ok":
+                continue
+            t_name = tr_entry.get("name")
+            parsed_msg = _extract_json_payload(t_msg.content)
+            if t_name in ("search_restaurants", "get_menu"):
+                collected = _collect_dishes_from_payload(str(t_name), parsed_msg)
+                if collected:
+                    last_dishes = collected
+            elif t_name == "add_to_cart":
+                d_id = tr_entry.get("args", {}).get("dish_id")
+                if d_id:
+                    active_dish = str(d_id)
+
         return {
             "messages": tool_messages,
             "tool_trace": trace,
             "pending_preview": pending_preview,
             "repair_attempts": repair_attempts,
+            "last_search_dishes": last_dishes,
+            "active_dish_id": active_dish,
         }
 
     def step_limit_node(state: GenieState) -> dict[str, Any]:
@@ -439,6 +861,9 @@ def build_genie_graph(
             "confirm_high_value": confirm_hv,
             "idempotency_key": f"genie-{preview['confirmation_id']}",
         }
+        effective_addr = preview.get("delivery_address") or state.get("session_delivery_address")
+        if isinstance(effective_addr, str) and effective_addr.strip():
+            args["delivery_address"] = effective_addr.strip()
         t0 = time.perf_counter()
         status = "ok"
         placed_order: dict[str, Any] | None = None
@@ -481,6 +906,13 @@ def build_genie_graph(
             "messages": [AIMessage(content=reply)],
         }
 
+    def after_edit(state: GenieState) -> Literal["confirm", "__end__", "agent"]:
+        if state.get("edit_handled"):
+            if state.get("pending_preview"):
+                return "confirm"
+            return "__end__"
+        return "agent"
+
     def after_agent(state: GenieState) -> Literal["tools", "step_limit", "__end__"]:
         last_ai = _last_ai_message(state.get("messages") or [])
         if last_ai is not None and last_ai.tool_calls:
@@ -496,6 +928,7 @@ def build_genie_graph(
 
     builder: StateGraph[GenieState] = StateGraph(GenieState)
     builder.add_node("extract_constraints", extract_constraints_node)
+    builder.add_node("handle_edit", handle_edit_node)
     builder.add_node("agent", agent_node)
     builder.add_node("tools", tools_node)
     builder.add_node("step_limit", step_limit_node)
@@ -503,7 +936,8 @@ def build_genie_graph(
     builder.add_node("place", place_node)
 
     builder.add_edge(START, "extract_constraints")
-    builder.add_edge("extract_constraints", "agent")
+    builder.add_edge("extract_constraints", "handle_edit")
+    builder.add_conditional_edges("handle_edit", after_edit)
     builder.add_conditional_edges("agent", after_agent)
     builder.add_conditional_edges("tools", after_tools)
     builder.add_edge("step_limit", END)

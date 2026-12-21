@@ -356,7 +356,7 @@ def test_concurrent_double_place_creates_only_one_order(tmp_path: Path) -> None:
             )
             user = resolve_user_from_token(setup_session, raw_tok)
             assert user is not None
-            add_to_cart(setup_session, user, dish_id="D0001", quantity=1)
+            add_to_cart(setup_session, user, dish_id="D0001", quantity=1, now=OPEN_DAYTIME)
             preview = preview_order(setup_session, user, now=OPEN_DAYTIME)
             conf_id = preview.confirmation_id
 

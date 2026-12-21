@@ -2,7 +2,7 @@
 
 > Generated directly from SQLAlchemy `Base.metadata` via `uv run python -m backend.app.db.schema_diagram`.
 
-Total tables: **13**
+Total tables: **15**
 
 ## Entity-Relationship Diagram
 
@@ -152,6 +152,28 @@ erDiagram
         json tool_trace
         datetime created_at
     }
+    langgraph_checkpoint_writes {
+        string thread_id PK
+        string checkpoint_ns PK
+        string checkpoint_id PK
+        string task_id PK
+        int write_idx PK
+        string channel
+        string value_type
+        string value_blob
+        string task_path
+    }
+    langgraph_checkpoints {
+        string thread_id PK
+        string checkpoint_ns PK
+        string checkpoint_id PK
+        string parent_checkpoint_id
+        string checkpoint_type
+        string checkpoint_blob
+        string metadata_type
+        string metadata_blob
+        datetime created_at
+    }
 ```
 
 ## Tables, Foreign Keys, Constraints & Indexes
@@ -171,3 +193,5 @@ erDiagram
 | `order_events` | 5 | `order_id` -> `orders.id` (CASCADE) | - | `ix_order_events_order_id`, `ix_order_events_order_occurred` |
 | `chat_sessions` | 6 | `user_id` -> `users.id` (CASCADE) | - | `ix_chat_sessions_user_id`, `ix_chat_sessions_user_updated` |
 | `messages` | 6 | `session_id` -> `chat_sessions.id` (CASCADE) | `ck_messages_valid_role` | `ix_messages_session_created`, `ix_messages_session_id` |
+| `langgraph_checkpoint_writes` | 9 | - | - | - |
+| `langgraph_checkpoints` | 9 | - | - | `ix_lg_checkpoints_thread_ns` |

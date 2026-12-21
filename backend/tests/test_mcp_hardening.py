@@ -146,7 +146,7 @@ def test_order_lifecycle_simulator_and_cancel_rules(
             assert user_a is not None and user_b is not None
 
             # Order 1: advance through all 5 stages idempotently; cancel blocked in PREPARING.
-            add_to_cart(session, user_a, dish_id="D0001", quantity=1)
+            add_to_cart(session, user_a, dish_id="D0001", quantity=1, now=OPEN_TIME)
             p1 = preview_order(session, user_a, now=OPEN_TIME)
             o1 = place_order(session, user_a, confirmation_id=p1.confirmation_id, now=OPEN_TIME)
             assert o1.status == "PLACED"
@@ -188,7 +188,7 @@ def test_order_lifecycle_simulator_and_cancel_rules(
             ]
 
             # Order 2: cancel succeeds in ACCEPTED and never advances afterward.
-            add_to_cart(session, user_a, dish_id="D0001", quantity=1)
+            add_to_cart(session, user_a, dish_id="D0001", quantity=1, now=OPEN_TIME)
             p2 = preview_order(session, user_a, now=OPEN_TIME)
             o2 = place_order(session, user_a, confirmation_id=p2.confirmation_id, now=OPEN_TIME)
             cancelled = cancel_order(

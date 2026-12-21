@@ -5,8 +5,10 @@ from __future__ import annotations
 from typing import Any
 from uuid import uuid4
 
+import httpx
 from langchain_core.messages import AIMessage, HumanMessage
 from langchain_mcp_adapters.client import MultiServerMCPClient
+from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.types import Command
 
@@ -19,8 +21,45 @@ from backend.app.schemas.chat import ChatResponse, LlmTelemetryOut, ToolTraceEnt
 from backend.app.schemas.order import OrderOut, OrderPreviewOut
 from backend.app.services.auth import AuthenticatedUser
 
-# Shared in-memory checkpointer for P05 (Postgres checkpointer replaces this in later step).
+# Fallback in-memory checkpointer when no DB checkpointer is passed (e.g. unit tests).
 _CHECKPOINTER = InMemorySaver()
+
+
+class HttpCartOps:
+    """Thin authenticated REST adapter so Genie edits never import SQLAlchemy/app.db."""
+
+    def __init__(self, *, api_base_url: str, bearer_token: str) -> None:
+        self.base_url = api_base_url.rstrip("/")
+        self.headers = {"Authorization": f"Bearer {bearer_token}"}
+
+    async def clear_cart(self) -> dict[str, Any]:
+        async with httpx.AsyncClient(base_url=self.base_url, timeout=10.0) as client:
+            resp = await client.delete("/cart", headers=self.headers)
+            resp.raise_for_status()
+            return dict(resp.json())
+
+    async def update_item_quantity(self, dish_id: str, quantity: int) -> dict[str, Any]:
+        async with httpx.AsyncClient(base_url=self.base_url, timeout=10.0) as client:
+            resp = await client.patch(
+                f"/cart/items/{dish_id}",
+                headers=self.headers,
+                json={"quantity": quantity},
+            )
+            resp.raise_for_status()
+            return dict(resp.json())
+
+    async def remove_item(self, dish_id: str) -> dict[str, Any]:
+        async with httpx.AsyncClient(base_url=self.base_url, timeout=10.0) as client:
+            resp = await client.delete(f"/cart/items/{dish_id}", headers=self.headers)
+            resp.raise_for_status()
+            return dict(resp.json())
+
+    async def list_orders(self) -> list[dict[str, Any]]:
+        async with httpx.AsyncClient(base_url=self.base_url, timeout=10.0) as client:
+            resp = await client.get("/orders", headers=self.headers)
+            resp.raise_for_status()
+            data = resp.json()
+            return list(data) if isinstance(data, list) else []
 
 
 def _thread_id(user_id: str, session_id: str) -> str:
@@ -119,17 +158,21 @@ async def run_chat_turn(
     bearer_token: str,
     message: str,
     session_id: str | None = None,
+    checkpointer: BaseCheckpointSaver[Any] | None = None,
 ) -> ChatResponse:
     settings = get_settings()
     sid = session_id.strip() if session_id and session_id.strip() else str(uuid4())
     telemetry = TurnTelemetryAccumulator()
     model = build_model_router(settings=settings, telemetry=telemetry)
     mcp_tools = await _load_mcp_tools(bearer_token)
+    api_base = settings.effective_mcp_server_url.removesuffix("/mcp")
+    cart_ops = HttpCartOps(api_base_url=api_base, bearer_token=bearer_token)
     graph = build_genie_graph(
         model=model,
         mcp_tools=mcp_tools,
-        checkpointer=_CHECKPOINTER,
+        checkpointer=checkpointer or _CHECKPOINTER,
         max_steps=settings.llm_max_steps,
+        cart_ops=cart_ops,
     )
     config: Any = {"configurable": {"thread_id": _thread_id(user.user_id, sid)}}
 
@@ -168,16 +211,20 @@ async def confirm_chat_order(
     session_id: str,
     confirmed: bool,
     confirm_high_value: bool = False,
+    checkpointer: BaseCheckpointSaver[Any] | None = None,
 ) -> ChatResponse:
     settings = get_settings()
     mcp_tools = await _load_mcp_tools(bearer_token)
     telemetry = TurnTelemetryAccumulator()
     model = build_model_router(settings=settings, telemetry=telemetry)
+    api_base = settings.effective_mcp_server_url.removesuffix("/mcp")
+    cart_ops = HttpCartOps(api_base_url=api_base, bearer_token=bearer_token)
     graph = build_genie_graph(
         model=model,
         mcp_tools=mcp_tools,
-        checkpointer=_CHECKPOINTER,
+        checkpointer=checkpointer or _CHECKPOINTER,
         max_steps=settings.llm_max_steps,
+        cart_ops=cart_ops,
     )
     config: Any = {"configurable": {"thread_id": _thread_id(user.user_id, session_id)}}
 
