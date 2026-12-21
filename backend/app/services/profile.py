@@ -260,23 +260,29 @@ def build_client_configs(mcp_url: str, *, token: str = "<YOUR_MCP_TOKEN>") -> Mc
             }
         }
     }
+    claude_args = [
+        "-y",
+        "mcp-remote",
+        mcp_url,
+        "--header",
+        "Authorization:${AUTH_HEADER}",
+    ]
+    if mcp_url.startswith("http://"):
+        claude_args.append("--allow-http")
     claude_cfg = {
         "mcpServers": {
             "twiggy-genie": {
                 "command": "npx",
-                "args": [
-                    "-y",
-                    "mcp-remote",
-                    mcp_url,
-                    "--header",
-                    f"Authorization: Bearer {token}",
-                ],
+                "args": claude_args,
+                "env": {
+                    "AUTH_HEADER": f"Bearer {token}",
+                },
             }
         }
     }
     inspector_cmd = (
-        f'npx @modelcontextprotocol/inspector --transport http --server-url "{mcp_url}" '
-        f'--header "Authorization: Bearer {token}"'
+        f'npx -y @modelcontextprotocol/inspector --cli "{mcp_url}" --transport http '
+        f'--header "Authorization: Bearer {token}" --method tools/list'
     )
     curl_cmd = (
         f'curl -X POST "{mcp_url}" '

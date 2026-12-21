@@ -298,7 +298,13 @@ def test_mcp_token_create_show_once_revoke_and_client_config(live_p14: str) -> N
             cursor_parsed = json.loads(cfg["cursor_json"])
             assert cursor_parsed["mcpServers"]["twiggy-genie"]["type"] == "http"
             claude_parsed = json.loads(cfg["claude_desktop_json"])
-            assert "mcp-remote" in claude_parsed["mcpServers"]["twiggy-genie"]["args"]
+            claude_srv = claude_parsed["mcpServers"]["twiggy-genie"]
+            assert "mcp-remote" in claude_srv["args"]
+            assert "Authorization:${AUTH_HEADER}" in claude_srv["args"]
+            assert "--allow-http" in claude_srv["args"]
+            assert claude_srv["env"]["AUTH_HEADER"].startswith("Bearer ")
+            assert "--cli" in cfg["inspector_command"]
+            assert "--transport http" in cfg["inspector_command"]
 
             # Active MCP token authenticates /mcp cleanly
             transport = StreamableHttpTransport(

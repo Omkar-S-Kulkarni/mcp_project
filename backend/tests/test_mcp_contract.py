@@ -267,3 +267,29 @@ def test_protocol_clients_2025_era_and_current_validate_every_output_schema(
         ca_rpc = legacy_client.call_tool("cancel_order", {"order_id": pl_out["order_id"]})
         ca_out = validate_tool_result_against_output_schema(by_name["cancel_order"], ca_rpc)
         assert ca_out["status"] == "CANCELLED"
+
+
+def test_readme_real_client_docs_and_https_config_generation() -> None:
+    from backend.app.services.profile import build_client_configs
+
+    readme = Path("README.md")
+    assert readme.exists(), "README.md must exist for P19"
+    text = readme.read_text(encoding="utf-8")
+    for required_section in (
+        "## Get a test token",
+        "/api/eval/token",
+        "MCP Inspector",
+        "Cursor",
+        "Claude Desktop",
+        "mcp-remote",
+        "Authorization:${AUTH_HEADER}",
+    ):
+        assert required_section in text, f"README.md missing {required_section!r}"
+
+    https_cfg = build_client_configs("https://twiggy.example.com/mcp", token="tok_live_123")
+    claude_https = json.loads(https_cfg.claude_desktop_json)["mcpServers"]["twiggy-genie"]
+    assert "--allow-http" not in claude_https["args"]
+    assert claude_https["env"]["AUTH_HEADER"] == "Bearer tok_live_123"
+    cursor_https = json.loads(https_cfg.cursor_json)["mcpServers"]["twiggy-genie"]
+    assert cursor_https["url"] == "https://twiggy.example.com/mcp"
+    assert cursor_https["headers"]["Authorization"] == "Bearer tok_live_123"
