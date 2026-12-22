@@ -182,3 +182,23 @@ uv run python -m backend.app.mcp.contract --base-url http://127.0.0.1:8000
 # Web lint, typecheck, and build
 cd web && npm run lint && npx tsc --noEmit && npm run build
 ```
+
+---
+
+## Eval Results (Honest Numbers)
+
+Every number below traces directly to a saved JSON report in `docs/`:
+
+| Run | Date | Model | Mode | Cases | Task Success | Violations | Avg Tools | p50 Latency | p95 Latency | Tokens | Cost (Actual / List) | Source Report |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| Run 1 | 2026-12-22 | `nvidia/nemotron-3.5-lightning:free` | `record` (live) | 26/40 | 26/26 (100.0%) | 0 | 1.5 | 8757.1 ms | 28890.17 ms | 246545 | \$0.000000 / \$0.047777 | [`docs/eval_report_run1.json`](docs/eval_report_run1.json) |
+| Replay 1 | 2026-12-22 | `nvidia/nemotron-3.5-lightning:free` | `replay` | 26/40 | 26/26 (100.0%) | 0 | 1.5 | 617.0 ms | 1123.25 ms | 246545 | \$0.000000 / \$0.047777 | [`docs/eval_replay_report.json`](docs/eval_replay_report.json) |
+| Run 2 | pending | — | `live` | — | — | — | — | — | — | — | — | Blocked by OpenRouter `429` (`free-models-per-day`) |
+| Run 3 | pending | — | `live` | — | — | — | — | — | — | — | — | Blocked by OpenRouter `429` (`free-models-per-day`) |
+
+### Variance & Remaining Failures
+- **Variance across live runs:** `1` completed live run saved (`docs/eval_report_run1.json`); multi-run sample standard deviation requires Runs 2 & 3 after OpenRouter's daily free-tier limit resets (or `GROQ_API_KEY` is added to `.env`). Compute variance automatically with `uv run python -m evals.aggregate`.
+- **Remaining failures / gaps:**
+  - Run 1 halted at case 27 (`halted_reason`: `case 27 returned 503 (LLM_UNAVAILABLE)` due to OpenRouter `429 free-models-per-day`).
+  - Within Run 1 (`26` cases), cases `#2`, `#16`, `#22`, and `#23` stopped after `search_restaurants` without calling `add_to_cart` + `preview_order` (fixed in P29 via `SYSTEM_PROMPT` and `tools_node` continuation hints; see [`docs/p29_failures.md`](docs/p29_failures.md)).
+  - Cases `#3`, `#12`, and `#19` refused allergen-conflicting dishes with `0` tool calls instead of searching for safe alternatives (addressed in P29 `SYSTEM_PROMPT`).
