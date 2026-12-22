@@ -4,6 +4,22 @@ Food discovery and ordering platform built with **FastAPI**, **FastMCP** (`/mcp`
 
 ---
 
+## Features
+
+- **Fail-closed Safety Engine**: Enforces diet (`veg`, `jain`, `eggetarian`, `nonveg`), allergen synonym matching, monotonic session constraints (tighten-only), IST opening hours, and `₹2,000` second-confirmation rules across search, menu, cart, preview, and place.
+- **Authenticated MCP Server (`/mcp`)**: 8 typed FastMCP tools (`search_restaurants`, `get_menu`, `add_to_cart`, `view_cart`, `preview_order`, `place_order`, `track_order`, `cancel_order`) with SHA-256 hashed bearer tokens, `401` on missing/revoked tokens, and structured schemas.
+- **LangGraph Ordering Agent**: Connects exclusively via `langchain-mcp-adapters`, streams tokens + collapsible tool traces, uses `interrupt()` before `place_order`, understands Hinglish, and routes OpenRouter → Groq fallback.
+- **Live Order Lifecycle & Group Orders**: Timestamp-driven 5-state order progression with authenticated SSE updates, preference memory ("Your Usual"), keyless Open-Meteo meal suggestions, browser speech input/output, and revocable group-order links with per-guest diet enforcement.
+- **Engineering & Evals**: CI pipeline, Docker support, 40+ adversarial red-team checks (`evals.redteam`), and record/replay eval harness (`evals.run`).
+
+## Live Links & Documentation
+
+- **Web UI / API + MCP**: Deployable to Vercel + Render + Neon PostgreSQL via [`docs/deploy.md`](docs/deploy.md) (no live URL committed yet — configure `NEXT_PUBLIC_API_URL` and `DATABASE_URL` per the deploy guide).
+- **Architecture & Data Model**: [`ARCHITECTURE.md`](ARCHITECTURE.md) & [`docs/schema.md`](docs/schema.md)
+- **2-Minute Demo Script**: [`docs/demo_script.md`](docs/demo_script.md)
+
+---
+
 ## Quick Start (Local)
 
 1. **Install dependencies & configure env**
@@ -202,3 +218,21 @@ Every number below traces directly to a saved JSON report in `docs/`:
   - Run 1 halted at case 27 (`halted_reason`: `case 27 returned 503 (LLM_UNAVAILABLE)` due to OpenRouter `429 free-models-per-day`).
   - Within Run 1 (`26` cases), cases `#2`, `#16`, `#22`, and `#23` stopped after `search_restaurants` without calling `add_to_cart` + `preview_order` (fixed in P29 via `SYSTEM_PROMPT` and `tools_node` continuation hints; see [`docs/p29_failures.md`](docs/p29_failures.md)).
   - Cases `#3`, `#12`, and `#19` refused allergen-conflicting dishes with `0` tool calls instead of searching for safe alternatives (addressed in P29 `SYSTEM_PROMPT`).
+
+---
+
+## Docker (Backend + MCP)
+
+```bash
+docker build -t twiggy-genie-api .
+docker run --rm -p 8000:8000 --env-file .env twiggy-genie-api
+```
+
+---
+
+## Known Limits
+
+- **Free-tier LLM quotas**: OpenRouter `:free` models enforce daily request caps (`429 free-models-per-day`); configure `GROQ_API_KEY` in `.env` for automatic fallback, or use `LLM_MODE=replay` for deterministic offline testing.
+- **Voice support**: Browser speech input/output uses the Web Speech API (`SpeechRecognition` / `speechSynthesis`), which is supported in Chromium-based browsers and Safari; unsupported browsers fall back cleanly to editable text input.
+- **Cold starts**: On free-tier hosting (Render/Neon), initial requests after idle sleep may take 20–40 seconds; the Web UI displays a cold-start notice during health checks.
+

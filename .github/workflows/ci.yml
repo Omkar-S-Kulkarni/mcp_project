@@ -1,0 +1,80 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  backend:
+    name: Backend (lint, typecheck, tests, red team)
+    runs-on: ubuntu-latest
+    env:
+      DATABASE_URL: sqlite:///./ci_test.db
+      SESSION_SECRET: ci-session-secret-not-for-production
+      TOKEN_HASH_SECRET: ci-token-hash-secret-not-for-production
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: uv sync --frozen
+
+      - name: Ruff lint
+        run: uv run ruff check .
+
+      - name: Ruff format check
+        run: uv run ruff format --check .
+
+      - name: Pyright typecheck
+        run: uv run pyright
+
+      - name: Run migrations & strict seed
+        run: |
+          uv run alembic upgrade head
+          uv run python -m backend.app.db.seed --strict
+
+      - name: Check schema diagram & MCP contract snapshot
+        run: |
+          uv run python -m backend.app.db.schema_diagram --check
+          uv run python -m backend.app.mcp.contract --check-snapshot
+
+      - name: Run pytest suite
+        run: uv run pytest -v
+
+      - name: Run red-team suite
+        run: uv run python -m evals.redteam
+
+  web:
+    name: Web (lint, typecheck, build)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: ESLint
+        run: npm run lint
+
+      - name: TypeScript check
+        run: npx tsc --noEmit
+
+      - name: Production build
+        run: npm run build

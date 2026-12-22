@@ -3,9 +3,9 @@
 **Agent: read after GUIDE.md. Update at the end of every prompt. Keep it under 150 lines; summarise old entries.**
 
 ## Now
-- Last completed prompt: P39 (Group order — `GroupOrder` + `GroupOrderItem` (`6c2f48a1b9d0`), expiring revocable HMAC-hashed link, unauthenticated guest add checked against guest's own diet & allergens, per-person split, host-only preview/place, `/group/[token]` UI; 361 tests green)
-- Next prompt: Run 2 & Run 3 of `uv run python -m evals.run`, user GUI order in 2 real clients (`README.md`), & public deploy (`docs/deploy.md`)
-- App state: `backend/app/services/group_orders.py`, `backend/app/api/group_orders.py`, `backend/app/schemas/group_order.py`, `web/src/app/group/[token]/page.tsx`, `backend/tests/test_group_orders.py`, plus all P01–P38 features.
+- Last completed prompt: P40 (Engineering pack — `.github/workflows/ci.yml`, `Dockerfile` + `.dockerignore`, git-history secret scan clean, `ARCHITECTURE.md`, `docs/demo_script.md`, `README.md` features/limits/docs, `.env.example` SQLite default, fresh-clone README run verified; 361 tests + 46 red-team + web build green)
+- Next prompt: Complete (P01–P40 done; optional: Run 2 & Run 3 live evals, GUI order in 2 real clients, & public Render+Vercel+Neon deploy via `docs/deploy.md`)
+- App state: `.github/workflows/ci.yml`, `Dockerfile`, `.dockerignore`, `ARCHITECTURE.md`, `docs/demo_script.md`, `README.md`, `.env.example`, plus all P01–P39 features.
 - Working on: -
 
 ## Run it
@@ -107,7 +107,8 @@ Location: `data/twiggy_genie_v1/`. 120 restaurants (`R001`–`R120`, 20/city, 8 
 | 2026-12-22 | `nvidia/nemotron-3.5-lightning:free` | 26/40 (live) | 26/26 (100.0%) | 0 | 1.5 | 8757.1 ms | Halted at case 27 on OpenRouter daily limit (`429`); `tokens=246545`, `list=$0.047777`; `replay` 26/26 identical (`p50=617.0 ms`) |
 
 ## Session log (newest first)
-- P39 | done | Expiring revocable group order links (`6c2f48a1b9d0`), guest add under own diet/allergens (no account), per-person split, host-only preview/place, `/group/[token]` UI; 361 tests green, web build green | - | pending commit
+- P40 | done | CI (`.github/workflows/ci.yml`), `Dockerfile` + `.dockerignore`, git-history secret scan (only test fixtures), `ARCHITECTURE.md`, `docs/demo_script.md`, `README.md`, `.env.example` SQLite default; fresh clone verified (`120`/`3000` seeded, `/health` & `/restaurants` 200), 361 tests + 46 red-team + web build green | - | pending commit
+- P39 | done | Expiring revocable group order links (`6c2f48a1b9d0`), guest add under own diet/allergens (no account), per-person split, host-only preview/place, `/group/[token]` UI; 361 tests green, web build green | - | 5b730c0
 - P38 | partial (Web Speech UI + backend gate verified; live-site browser mic check awaiting public deploy) | Web Speech input into editable transcript, `speechSynthesis` toggle, unsupported-browser fallback, spoken `yes` confirmation gate test; 359 tests green, web build green | Public deploy | 08725a9
 - P37 | done | Keyless Open-Meteo weather client (`600s` `TTLCache` + fallback), `GET /api/suggestions` (safety & hours filtered), `GenieChat.tsx` chips; 358 tests green, web build green | - | c8f2574
 - P36 | done | Hinglish orders, safety (`peanut bilkul nahi`), yes/no/edit (`haan lekin do kar do` -> `edit`), and style-matched replies (`core/hinglish.py` + `SYSTEM_PROMPT`); 356 tests green | - | 022a396
