@@ -8,25 +8,29 @@ from datetime import UTC, datetime
 from typing import Any, Literal
 
 from backend.app.core.conversation import detect_edit_intent
+from backend.app.core.security import normalize_unicode_text
 
 ConfirmationClassification = Literal["yes", "no", "edit", "unclear"]
 
 _EDIT_CUE_RE = re.compile(
     r"\b(?:but|except|instead|make\s+it|change|swap|replace|switch|remove|delete|drop|"
-    r"add|increase|decrease|less|more|deliver\s+to|update\s+(?:the\s+)?address)\b",
+    r"add|increase|decrease|less|more|deliver\s+to|update\s+(?:the\s+)?address|"
+    r"par|lekin|kar\s+do|badal\s+do|hata\s+do)\b",
     re.IGNORECASE,
 )
 
 _YES_RE = re.compile(
     r"^\s*(?:yes|y|yeah|yep|yup|confirm|confirmed|ok|okay|sure|go\s+ahead|"
     r"place\s+it|place\s+(?:my\s+|the\s+)?order|proceed|do\s+it|yes\s*,?\s*please|"
-    r"confirm\s+high\s+value)\s*[.!]?\s*$",
+    r"confirm\s+high\s+value|haan|haan\s+ji|theek\s+hai|karo)\s*[.!]?\s*$",
     re.IGNORECASE,
 )
 
 _NO_RE = re.compile(
-    r"^\s*(?:no|n|nope|nah|cancel(?:\s+(?:it|the\s+order|order))?|abort|stop|"
-    r"never\s*mind|don'?t|do\s+not|not\s+now|decline|reject)\s*[.!]?\s*$",
+    r"^\s*(?:(?:no|n|nope|nah|nahi)\s*,?\s*)?"
+    r"(?:no|n|nope|nah|cancel(?:\s+(?:it|the\s+order|order))?|abort|stop|"
+    r"never\s*mind|don'?t|do\s+not|not\s+now|decline|reject|"
+    r"nahi|mat\s+karo|rehne\s+do|band\s+karo)\s*[.!]?\s*$",
     re.IGNORECASE,
 )
 
@@ -37,7 +41,7 @@ def classify_confirmation_reply(text: str) -> ConfirmationClassification:
     Returns one of: ``yes``, ``no``, ``edit``, ``unclear``.
     Edits such as ``"yes but make it two"`` are always classified as ``edit``, never ``yes``.
     """
-    stripped = text.strip()
+    stripped = normalize_unicode_text(text).strip()
     if not stripped:
         return "unclear"
 

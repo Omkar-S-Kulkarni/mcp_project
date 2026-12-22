@@ -14,6 +14,7 @@ from backend.app.core.safety import (
     normalize_allergen,
     normalize_allergens,
 )
+from backend.app.core.security import normalize_unicode_text
 
 _CUISINE_ALIASES: tuple[tuple[str, str], ...] = (
     ("south indian", "South Indian"),
@@ -457,7 +458,7 @@ def _decide_budget_scope(
 
 def extract_constraints(text: str) -> ExtractedConstraints:
     """Extract structured food-ordering constraints from a natural-language user message."""
-    stripped = text.strip()
+    stripped = normalize_unicode_text(text).strip()
     if not stripped:
         return ExtractedConstraints()
 

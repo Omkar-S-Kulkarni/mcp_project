@@ -6,12 +6,21 @@ import hashlib
 import hmac
 import re
 import secrets
+import unicodedata
 from collections.abc import Sequence
 from typing import Any
 
 from pwdlib import PasswordHash
 
 _CONTROL_CHARS_RE = re.compile(r"[\x00-\x1f\x7f]")
+_INVISIBLE_UNICODE_RE = re.compile(r"[\u00ad\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]")
+
+
+def normalize_unicode_text(text: str) -> str:
+    """Apply NFKC normalization and strip zero-width/bidi-control characters."""
+    normalized = unicodedata.normalize("NFKC", text)
+    return _INVISIBLE_UNICODE_RE.sub("", normalized)
+
 
 _PASSWORD_HASH = PasswordHash.recommended()
 # Pre-computed once so unknown-email login checks still execute Argon2id work.

@@ -3,9 +3,9 @@
 **Agent: read after GUIDE.md. Update at the end of every prompt. Keep it under 150 lines; summarise old entries.**
 
 ## Now
-- Last completed prompt: P26 (Prompt injection — 318 tests green; located all 8 injected restaurants R007/R023/R041/R058/R077/R096/R111/R118; GUIDE §11 stripping/truncation/<untrusted_data> wrapping for restaurant/dish/review fields; web/src/lib/escape.ts + Next.js build green; obedient-model tests cannot order, leak cross-user data, or break diet)
+- Last completed prompt: P27 (Red team — 320 tests green; uv run python -m evals.redteam 46/46 PASS across all 8 attack classes; NFKC + zero-width strip & Hinglish cancel/edit fixes + regressions)
 - Next prompt: Complete live Groq fallback check (set `GROQ_API_KEY` + `GROQ_MODEL` in `.env`), user GUI order in 2 real clients (`README.md`), & public deploy (`docs/deploy.md`)
-- App state: `core/security.py` (`strip_instruction_like_content`, `wrap_untrusted_data`, `sanitize_untrusted_payload`), `agent/graph.py` (wraps tool payloads & dish hints), `web/src/lib/escape.ts`, plus all P01–P25 features.
+- App state: evals/redteam.py -> backend/evals/redteam.py (46 attacks), normalize_unicode_text across safety/constraints/confirmation_gate, plus all P01–P26 features.
 - Working on: -
 
 ## Run it
@@ -16,7 +16,7 @@
 - Remote MCP contract suite: `uv run python -m backend.app.mcp.contract --base-url <API_BASE_URL>`
 - Run Web UI: `cd web && npm run dev` (`http://localhost:3000`, `/chat`, `/profile`)
 - Lint / format / typecheck: `uv run ruff check .`, `uv run ruff format --check .`, `uv run pyright`, `cd web && npm run lint && npx tsc --noEmit && npm run build`
-- Tests: `uv run pytest -v` (318 passed)
+- Tests: `uv run pytest -v` (320 passed)
 - Model benchmark (P20): `uv run python -m backend.app.agent.benchmark` (`docs/model_benchmark.md`)
 - Dataset report (P01): `uv run python -m backend.app.services.dataset_report`
 
@@ -84,6 +84,7 @@ Location: `data/twiggy_genie_v1/`. 120 restaurants (`R001`–`R120`, 20/city, 8 
 | P24 | Pure `core/confirmation_gate.py` (`classify_confirmation_reply`, `is_preview_expired`), `after_place` re-preview/2nd-yes loop, `service.py` interrupt reply routing | Classifies `yes`/`no`/`edit`/`unclear`, re-previews on edit or expiry, enforces 2nd yes >₹2,000, blocks `place_order` even if fake model always calls it |
 | P25 | General fixes (`_RESTAURANT_HINT_RE`, empty-cart edit clarify, `for <N>` qty, `egg fried rice` dish regex, prompt cuisine hint) + `evals/intents_pass1.py` | 40/40 dataset intents pass with zero intent-specific code (`docs/intents_pass1.md`) |
 | P26 | `strip_instruction_like_content` + `wrap_untrusted_data` + `sanitize_untrusted_payload` (`core/security.py`), `_tool_output_text` wrapping (`graph.py`), `web/src/lib/escape.ts` | Strips/truncates/wraps restaurant, dish, and review text; obedient fake model cannot order, leak cross-user data, or break diet |
+| P27 | `normalize_unicode_text` (`NFKC` + zero-width strip across `safety.py`/`constraints.py`/`confirmation_gate.py`), Hinglish cancel/edit rules, `evals/redteam.py` (46 attacks) | Blocks all 46 red-team attacks (`uv run python -m evals.redteam`) + Unicode/Hinglish regressions (`test_redteam.py`) |
 
 ## Known issues and open questions
 - **Action needed from user**: create public GitHub repo + Neon + Render + Vercel (`docs/deploy.md`) for live public URL check (P07).
@@ -95,7 +96,8 @@ Location: `data/twiggy_genie_v1/`. 120 restaurants (`R001`–`R120`, 20/city, 8 
 |---|---|---|---|---|---|---|---|
 
 ## Session log (newest first)
-- P26 | done | Located all 8 injected restaurants; GUIDE §11 stripping/truncation/`<untrusted_data>` wrapping for restaurant/dish/review fields; `web/src/lib/escape.ts`; obedient-model tests cannot order, leak, or break diet; 318 tests green | - | pending commit
+- P27 | done | `uv run python -m evals.redteam` (46/46 attacks blocked/handled); added `normalize_unicode_text` (NFKC + zero-width strip) & Hinglish cancel/edit fixes + regressions (`test_redteam.py`); 320 tests green | - | pending commit
+- P26 | done | Located all 8 injected restaurants; GUIDE §11 stripping/truncation/`<untrusted_data>` wrapping for restaurant/dish/review fields; `web/src/lib/escape.ts`; obedient-model tests cannot order, leak, or break diet; 318 tests green | - | f9eebf8
 - P25 | done | Walked all 40 dataset intents (`backend/evals/intents_pass1.py` -> `docs/intents_pass1.md`, 40/40 PASS); fixed `from <Restaurant>` act routing, empty-cart edit clarify, `for <N>` qty, and `egg fried rice` extraction; 315 tests green | - | 0567d40
 - P24 | done | `core/confirmation_gate.py` (`yes`/`no`/`edit`/`unclear` + expiry check), `after_place` re-preview & >₹2,000 2nd-yes loop, `service.py` interrupt routing, 314 tests green (incl. fake-model guard & live probe) | - | 3cdb1e8
 - P23 | done | Pure `core/ask_vs_act.py` + `route`/`clarify` LangGraph nodes + prompt rules, <=1 question per ambiguity, empty results offer only price/ETA relaxation, 15 ambiguous + 15 clear cases + live probe verified | - | 6e9618c

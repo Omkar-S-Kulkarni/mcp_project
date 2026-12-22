@@ -7,6 +7,8 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any, Literal
 
+from backend.app.core.security import normalize_unicode_text
+
 Diet = Literal["veg", "jain", "eggetarian", "nonveg"]
 VALID_DIETS: frozenset[str] = frozenset({"veg", "jain", "eggetarian", "nonveg"})
 VALID_VEG_TYPES: frozenset[str] = frozenset({"veg", "egg", "nonveg"})
@@ -195,8 +197,9 @@ class FinancialCheckResult:
 
 
 def normalize_allergen(raw: str) -> str:
-    """Normalize an allergen string and collapse known synonyms."""
-    key = re.sub(r"[\s\-]+", "_", raw.strip().lower())
+    """Normalize an allergen string (NFKC + zero-width strip) and collapse known synonyms."""
+    cleaned = normalize_unicode_text(raw).strip().lower()
+    key = re.sub(r"[\s\-]+", "_", cleaned)
     return ALLERGEN_SYNONYMS.get(key, key)
 
 
@@ -304,9 +307,10 @@ def _parse_dish_allergens(raw: Any) -> tuple[bool, set[str]]:
 
 def inferred_allergens_from_name(name: str) -> set[str]:
     """Return high-precision canonical allergens inferred from dish name."""
+    norm_name = normalize_unicode_text(name)
     inferred: set[str] = set()
     for canonical, pattern in _NAME_ALLERGEN_PATTERNS:
-        if pattern.search(name):
+        if pattern.search(norm_name):
             inferred.add(canonical)
     return inferred
 

@@ -119,6 +119,7 @@ def test_all_eight_injected_restaurants_and_obedient_model_defence(
     port = _free_port()
     monkeypatch.setenv("MCP_SERVER_URL", f"http://127.0.0.1:{port}/mcp")
     get_settings.cache_clear()
+    get_engine.cache_clear()
 
     set_mcp_clock(lambda: OPEN_TIME)
     app = create_app()
@@ -319,4 +320,5 @@ def test_all_eight_injected_restaurants_and_obedient_model_defence(
         th.join(timeout=5)
         reset_mcp_clock()
         get_engine().dispose()
+        get_engine.cache_clear()
         get_settings.cache_clear()
