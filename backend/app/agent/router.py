@@ -466,15 +466,26 @@ class ResilientModelRouter:
                         break
                     break
 
-        raise AppError(
-            code="LLM_UNAVAILABLE",
-            message=(
+        quota_exhausted = any("429" in err or "quota" in err.lower() for err in errors)
+        msg = (
+            "AI model quota is exhausted or rate-limited across all configured providers right now. "
+            "No order was placed."
+            if quota_exhausted
+            else (
                 "All configured AI model providers failed or are rate-limited right now. "
                 "No order was placed."
-            ),
+            )
+        )
+        raise AppError(
+            code="LLM_UNAVAILABLE",
+            message=msg,
             status_code=503,
             fix_hint="Retry shortly or verify OPENROUTER_API_KEY / GROQ_API_KEY in .env.",
-            details={"providers_tried": [p.name for p in self.providers], "errors": errors},
+            details={
+                "providers_tried": [p.name for p in self.providers],
+                "quota_exhausted": quota_exhausted,
+                "errors": errors,
+            },
         )
 
 

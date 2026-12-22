@@ -2,17 +2,20 @@
 
 from __future__ import annotations
 
+import threading
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from backend.app.config import get_settings
+from backend.app.core.cache import TTLCache
 from backend.app.core.commerce import (
     EtaBreakdown,
     ResolvedLocation,
     compute_eta_breakdown,
+    haversine_km,
     is_restaurant_open_now,
     resolve_user_location,
     unknown_city_message,
@@ -28,6 +31,123 @@ from backend.app.core.search import score_and_explain, tokenize_dish_query
 from backend.app.db.models import Dish, Profile, Restaurant
 from backend.app.schemas.eta import EtaBreakdownOut
 from backend.app.schemas.restaurant import DishMatchOut, RestaurantListResponse, RestaurantOut
+
+
+@dataclass(frozen=True)
+class _CachedDish:
+    id: str
+    restaurant_id: str
+    name: str
+    name_lower: str
+    veg_type: str
+    jain_friendly: bool
+    spice_level: int
+    price_paise: int
+    prep_minutes: int
+    rating: float
+    safety_input: DishSafetyInput
+
+
+@dataclass(frozen=True)
+class _CachedRestaurant:
+    id: str
+    name: str
+    name_lower: str
+    city: str
+    city_lower: str
+    cuisine: str
+    cuisine_lower: str
+    description: str
+    description_lower: str
+    lat: float
+    lng: float
+    rating: float
+    open_hours: str
+    is_open: bool
+    price_band: int
+
+
+@dataclass(frozen=True)
+class _CatalogSnapshot:
+    cities: list[str]
+    restaurants: list[_CachedRestaurant]
+    dishes_by_restaurant: dict[str, list[_CachedDish]]
+
+
+_CATALOG_CACHE: TTLCache[_CatalogSnapshot] = TTLCache(ttl_seconds=15.0, max_entries=32)
+_CATALOG_BUILD_LOCK = threading.Lock()
+
+
+def clear_catalog_cache() -> None:
+    """Clear the cached restaurant/dish search catalog."""
+    _CATALOG_CACHE.clear()
+
+
+def _get_catalog_snapshot(session: Session) -> _CatalogSnapshot:
+    bind = session.get_bind()
+    cache_key = str(getattr(bind, "url", id(bind)))
+    cached = _CATALOG_CACHE.get(cache_key)
+    if cached is not None:
+        return cached
+    with _CATALOG_BUILD_LOCK:
+        cached = _CATALOG_CACHE.get(cache_key)
+        if cached is not None:
+            return cached
+
+        rest_rows = list(session.scalars(select(Restaurant)).all())
+        dish_rows = list(session.scalars(select(Dish)).all())
+
+        cities = sorted({r.city for r in rest_rows})
+        restaurants = [
+            _CachedRestaurant(
+                id=r.id,
+                name=r.name,
+                name_lower=r.name.lower(),
+                city=r.city,
+                city_lower=r.city.lower(),
+                cuisine=r.cuisine,
+                cuisine_lower=r.cuisine.lower(),
+                description=r.description,
+                description_lower=r.description.lower(),
+                lat=r.lat,
+                lng=r.lng,
+                rating=r.rating,
+                open_hours=r.open_hours,
+                is_open=r.is_open,
+                price_band=r.price_band,
+            )
+            for r in rest_rows
+        ]
+        dishes_by_restaurant: dict[str, list[_CachedDish]] = {}
+        for d in dish_rows:
+            dishes_by_restaurant.setdefault(d.restaurant_id, []).append(
+                _CachedDish(
+                    id=d.id,
+                    restaurant_id=d.restaurant_id,
+                    name=d.name,
+                    name_lower=d.name.lower(),
+                    veg_type=d.veg_type,
+                    jain_friendly=d.jain_friendly,
+                    spice_level=d.spice_level,
+                    price_paise=d.price_paise,
+                    prep_minutes=d.prep_minutes,
+                    rating=d.rating,
+                    safety_input=DishSafetyInput(
+                        id=d.id,
+                        name=d.name,
+                        veg_type=d.veg_type,
+                        jain_friendly=d.jain_friendly,
+                        allergens=d.allergens,
+                    ),
+                )
+            )
+        snap = _CatalogSnapshot(
+            cities=cities,
+            restaurants=restaurants,
+            dishes_by_restaurant=dishes_by_restaurant,
+        )
+        _CATALOG_CACHE.set(cache_key, snap)
+        return snap
 
 
 @dataclass(frozen=True)
@@ -111,9 +231,8 @@ def search_restaurants(
     )
     min_paise = params.min_price_rupees * 100 if params.min_price_rupees is not None else None
     max_paise = params.max_price_rupees * 100 if params.max_price_rupees is not None else None
-    cities = list(
-        session.scalars(select(Restaurant.city).distinct().order_by(Restaurant.city.asc())).all()
-    )
+    catalog = _get_catalog_snapshot(session)
+    cities = catalog.cities
     known_cities = {c.lower() for c in cities}
     if params.city and params.city.strip() and params.city.strip().lower() not in known_cities:
         return RestaurantListResponse(
@@ -129,30 +248,30 @@ def search_restaurants(
 
     location = _resolve_location(session, user_id, user_coords, params.city)
 
-    stmt = select(Restaurant)
-    if params.city and params.city.strip():
-        stmt = stmt.where(func.lower(Restaurant.city) == params.city.strip().lower())
-    if params.cuisine and params.cuisine.strip():
-        stmt = stmt.where(func.lower(Restaurant.cuisine) == params.cuisine.strip().lower())
-    if params.min_rating is not None:
-        stmt = stmt.where(Restaurant.rating >= params.min_rating)
-    if params.open_only:
-        stmt = stmt.where(Restaurant.is_open.is_(True))
-    if params.q and params.q.strip():
-        term = f"%{params.q.strip().lower()}%"
-        clauses = [
-            func.lower(Restaurant.name).like(term),
-            func.lower(Restaurant.cuisine).like(term),
-        ]
-        if params.include_description_in_search:
-            clauses.append(func.lower(Restaurant.description).like(term))
-        stmt = stmt.where(or_(*clauses))
+    city_filter = params.city.strip().lower() if params.city and params.city.strip() else None
+    cuisine_filter = (
+        params.cuisine.strip().lower() if params.cuisine and params.cuisine.strip() else None
+    )
+    q_filter = params.q.strip().lower() if params.q and params.q.strip() else None
 
     current_time = now if now is not None else datetime.now(UTC)
-    all_restaurants = list(session.scalars(stmt).all())
     open_status_by_id: dict[str, tuple[bool, str]] = {}
-    restaurants: list[Restaurant] = []
-    for rest in all_restaurants:
+    restaurants: list[_CachedRestaurant] = []
+    for rest in catalog.restaurants:
+        if city_filter is not None and rest.city_lower != city_filter:
+            continue
+        if cuisine_filter is not None and rest.cuisine_lower != cuisine_filter:
+            continue
+        if params.min_rating is not None and rest.rating < params.min_rating:
+            continue
+        if params.open_only and not rest.is_open:
+            continue
+        if q_filter is not None:
+            matched_q = q_filter in rest.name_lower or q_filter in rest.cuisine_lower
+            if params.include_description_in_search:
+                matched_q = matched_q or (q_filter in rest.description_lower)
+            if not matched_q:
+                continue
         is_open_now, open_reason = is_restaurant_open_now(
             is_open_flag=rest.is_open,
             open_hours=rest.open_hours,
@@ -164,35 +283,38 @@ def search_restaurants(
             continue
         restaurants.append(rest)
 
-    dishes_by_restaurant: dict[str, list[Dish]] = {}
-    if restaurants and (has_dish_filter or params.max_matching_dishes > 0):
-        rest_ids = [rest.id for rest in restaurants]
-        all_dishes = session.scalars(select(Dish).where(Dish.restaurant_id.in_(rest_ids))).all()
-        for dish in all_dishes:
-            dishes_by_restaurant.setdefault(dish.restaurant_id, []).append(dish)
+    dishes_by_restaurant = catalog.dishes_by_restaurant
 
-    ranked: list[tuple[float, str, RestaurantOut]] = []
+    ranked_raw: list[
+        tuple[
+            float,
+            str,
+            _CachedRestaurant,
+            list[tuple[_CachedDish, int]],
+            int | None,
+            int | None,
+            int | None,
+            str,
+        ]
+    ] = []
 
     for rest in restaurants:
-        matched_dishes: list[DishMatchOut] = []
+        matched_raw: list[tuple[_CachedDish, int]] = []
         best_eta: int | None = None
-        best_eta_breakdown: EtaBreakdown | None = None
+        best_prep: int | None = None
         min_price: int | None = None
         if has_dish_filter or params.max_matching_dishes > 0:
+            if location.coords is None:
+                travel_minutes = 10
+            else:
+                raw_dist = haversine_km(rest.lat, rest.lng, location.coords[0], location.coords[1])
+                travel_minutes = round(raw_dist * settings.default_minutes_per_km)
+
             dishes = dishes_by_restaurant.get(rest.id, [])
             for dish in dishes:
                 if (
                     effective_constraints is not None
-                    and not check_dish(
-                        DishSafetyInput(
-                            id=dish.id,
-                            name=dish.name,
-                            veg_type=dish.veg_type,
-                            jain_friendly=dish.jain_friendly,
-                            allergens=dish.allergens,
-                        ),
-                        effective_constraints,
-                    ).ok
+                    and not check_dish(dish.safety_input, effective_constraints).ok
                 ):
                     continue
                 if min_paise is not None and dish.price_paise < min_paise:
@@ -203,94 +325,99 @@ def search_restaurants(
                     continue
                 if params.max_spice is not None and dish.spice_level > params.max_spice:
                     continue
-                if dish_tokens:
-                    name_lower = dish.name.lower()
-                    if not all(tok in name_lower for tok in dish_tokens):
-                        continue
-                breakdown = compute_eta_breakdown(
-                    max_prep_minutes=dish.prep_minutes,
-                    restaurant_coords=(rest.lat, rest.lng),
-                    user_coords=location.coords,
-                    minutes_per_km=settings.default_minutes_per_km,
-                    location_source=location.source,
-                    location_label=location.label,
-                )
-                eta = breakdown.eta_minutes
+                if dish_tokens and not all(tok in dish.name_lower for tok in dish_tokens):
+                    continue
+                eta = max(1, dish.prep_minutes + travel_minutes)
                 if params.max_eta_minutes is not None and eta > params.max_eta_minutes:
                     continue
 
                 if best_eta is None or eta < best_eta:
                     best_eta = eta
-                    best_eta_breakdown = breakdown
+                    best_prep = dish.prep_minutes
                 if min_price is None or dish.price_paise < min_price:
                     min_price = dish.price_paise
-                matched_dishes.append(
-                    DishMatchOut(
-                        id=dish.id,
-                        name=dish.name,
-                        veg_type=dish.veg_type,
-                        jain_friendly=dish.jain_friendly,
-                        spice_level=dish.spice_level,
-                        price_paise=dish.price_paise,
-                        prep_minutes=dish.prep_minutes,
-                        eta_minutes=eta,
-                        rating=dish.rating,
-                    )
-                )
+                matched_raw.append((dish, eta))
 
-            if has_dish_filter and not matched_dishes:
+            if has_dish_filter and not matched_raw:
                 continue
 
-        matched_dishes.sort(key=lambda d: (-d.rating, d.price_paise, d.id))
         score, reason = score_and_explain(
             rating=rest.rating,
-            matching_count=len(matched_dishes),
+            matching_count=len(matched_raw),
             best_eta_minutes=best_eta,
             min_price_paise=min_price,
             has_dish_query=has_raw_dish_query,
         )
-        eta_breakdown_out = (
-            EtaBreakdownOut(
-                eta_minutes=best_eta_breakdown.eta_minutes,
-                prep_minutes=best_eta_breakdown.prep_minutes,
-                distance_km=best_eta_breakdown.distance_km,
-                minutes_per_km=best_eta_breakdown.minutes_per_km,
-                travel_minutes=best_eta_breakdown.travel_minutes,
-                location_source=best_eta_breakdown.location_source,
-                location_label=best_eta_breakdown.location_label,
-                summary=best_eta_breakdown.summary,
-            )
-            if best_eta_breakdown is not None
-            else None
+        ranked_raw.append(
+            (score, rest.id, rest, matched_raw, best_eta, best_prep, min_price, reason)
         )
-        is_open_now, open_reason = open_status_by_id[rest.id]
-        out = RestaurantOut(
-            id=rest.id,
-            name=rest.name,
-            city=rest.city,
-            cuisine=rest.cuisine,
-            description=rest.description,
-            lat=rest.lat,
-            lng=rest.lng,
-            rating=rest.rating,
-            open_hours=rest.open_hours,
-            is_open=rest.is_open,
-            is_open_now=is_open_now,
-            open_status_reason=open_reason,
-            price_band=rest.price_band,
-            estimated_eta_minutes=best_eta,
-            eta_breakdown=eta_breakdown_out,
-            matching_safe_dishes=len(matched_dishes),
-            min_matching_price_paise=min_price,
-            rank_score=score,
-            rank_reason=reason,
-            matching_dishes=matched_dishes[: params.max_matching_dishes],
-        )
-        ranked.append((score, rest.id, out))
 
-    ranked.sort(key=lambda entry: (-entry[0], entry[1]))
-    total = len(ranked)
-    page = [entry[2] for entry in ranked[params.offset : params.offset + params.limit]]
+    ranked_raw.sort(key=lambda entry: (-entry[0], entry[1]))
+    total = len(ranked_raw)
+    page: list[RestaurantOut] = []
+    for score, _rid, rest, matched_raw, best_eta, best_prep, min_price, reason in ranked_raw[
+        params.offset : params.offset + params.limit
+    ]:
+        matched_raw.sort(key=lambda pair: (-pair[0].rating, pair[0].price_paise, pair[0].id))
+        matched_dishes = [
+            DishMatchOut(
+                id=dish.id,
+                name=dish.name,
+                veg_type=dish.veg_type,
+                jain_friendly=dish.jain_friendly,
+                spice_level=dish.spice_level,
+                price_paise=dish.price_paise,
+                prep_minutes=dish.prep_minutes,
+                eta_minutes=eta,
+                rating=dish.rating,
+            )
+            for dish, eta in matched_raw[: params.max_matching_dishes]
+        ]
+        eta_breakdown_out: EtaBreakdownOut | None = None
+        if best_prep is not None:
+            bd: EtaBreakdown = compute_eta_breakdown(
+                max_prep_minutes=best_prep,
+                restaurant_coords=(rest.lat, rest.lng),
+                user_coords=location.coords,
+                minutes_per_km=settings.default_minutes_per_km,
+                location_source=location.source,
+                location_label=location.label,
+            )
+            eta_breakdown_out = EtaBreakdownOut(
+                eta_minutes=bd.eta_minutes,
+                prep_minutes=bd.prep_minutes,
+                distance_km=bd.distance_km,
+                minutes_per_km=bd.minutes_per_km,
+                travel_minutes=bd.travel_minutes,
+                location_source=bd.location_source,
+                location_label=bd.location_label,
+                summary=bd.summary,
+            )
+        is_open_now, open_reason = open_status_by_id[rest.id]
+        page.append(
+            RestaurantOut(
+                id=rest.id,
+                name=rest.name,
+                city=rest.city,
+                cuisine=rest.cuisine,
+                description=rest.description,
+                lat=rest.lat,
+                lng=rest.lng,
+                rating=rest.rating,
+                open_hours=rest.open_hours,
+                is_open=rest.is_open,
+                is_open_now=is_open_now,
+                open_status_reason=open_reason,
+                price_band=rest.price_band,
+                estimated_eta_minutes=best_eta,
+                eta_breakdown=eta_breakdown_out,
+                matching_safe_dishes=len(matched_raw),
+                min_matching_price_paise=min_price,
+                rank_score=score,
+                rank_reason=reason,
+                matching_dishes=matched_dishes,
+            )
+        )
     note = None
     if not page:
         city_hint = f" in {params.city.strip()}" if params.city and params.city.strip() else ""

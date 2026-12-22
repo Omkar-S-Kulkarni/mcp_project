@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 from collections.abc import AsyncIterator
 from typing import Any
 from uuid import uuid4
@@ -16,6 +17,7 @@ from langgraph.types import Command
 from backend.app.agent.graph import _extract_json_payload, build_genie_graph
 from backend.app.agent.router import TurnTelemetryAccumulator, build_model_router
 from backend.app.config import Settings, get_settings
+from backend.app.core.cache import TTLCache
 from backend.app.core.confirmation_gate import classify_confirmation_reply
 from backend.app.core.errors import AppError
 from backend.app.core.logging_utils import sanitize_log_value
@@ -81,18 +83,31 @@ def _format_user_context(user: AuthenticatedUser, *, usual_hint: str | None = No
     return base
 
 
+_MCP_TOOLS_CACHE: TTLCache[list[Any]] = TTLCache(ttl_seconds=60.0, max_entries=128)
+
+
 async def _load_mcp_tools(bearer_token: str) -> list[Any]:
     settings = get_settings()
+    mcp_url = settings.effective_mcp_server_url
+    token_hash = hashlib.sha256(bearer_token.encode("utf-8")).hexdigest()
+    cache_key = f"{mcp_url}:{token_hash}"
+    cached = _MCP_TOOLS_CACHE.get(cache_key)
+    if cached is not None:
+        return cached
     client = MultiServerMCPClient(
         {
             "twiggy": {
                 "transport": "streamable_http",
-                "url": settings.effective_mcp_server_url,
+                "url": mcp_url,
                 "headers": {"Authorization": f"Bearer {bearer_token}"},
+                "timeout": 15.0,
+                "sse_read_timeout": 30.0,
             }
         }
     )
-    return await client.get_tools()
+    tools = await client.get_tools()
+    _MCP_TOOLS_CACHE.set(cache_key, tools)
+    return tools
 
 
 async def _fetch_cart_via_mcp(mcp_tools: list[Any]) -> CartOut:

@@ -237,6 +237,10 @@ def seed_records(
             result.dishes_updated += 1
 
     session.commit()
+    from backend.app.services.restaurants import _get_catalog_snapshot, clear_catalog_cache
+
+    clear_catalog_cache()
+    _get_catalog_snapshot(session)
     return result
 
 
