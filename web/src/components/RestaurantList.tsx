@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { ServerStatusBanner } from "@/components/ServerStatusBanner";
 import { API_BASE, fetchWithColdStartRetry } from "@/lib/api";
+import { safeDisplayText } from "@/lib/escape";
 import type { Restaurant, RestaurantListResponse } from "@/lib/types";
 
 export function RestaurantList() {
@@ -149,7 +150,7 @@ export function RestaurantList() {
                     {r.id}
                   </td>
                   <td className="px-4 py-3 font-medium text-zinc-900 dark:text-zinc-100">
-                    {r.name}
+                    {safeDisplayText(r.name, 160)}
                   </td>
                   <td className="whitespace-nowrap px-4 py-3 text-zinc-700 dark:text-zinc-300">
                     {r.city}

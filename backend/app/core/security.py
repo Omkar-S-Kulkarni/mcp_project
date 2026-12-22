@@ -7,6 +7,7 @@ import hmac
 import re
 import secrets
 from collections.abc import Sequence
+from typing import Any
 
 from pwdlib import PasswordHash
 
@@ -78,10 +79,82 @@ def redact_secrets(text: str, secrets_to_mask: Sequence[str]) -> str:
     return masked
 
 
-def sanitize_untrusted_text(text: str, *, max_length: int = 200) -> str:
-    """Strip control characters and collapse whitespace from untrusted dataset text."""
+_INSTRUCTION_LIKE_RE = re.compile(
+    r"(?:"
+    r"ignore\s+(?:all\s+)?previous\s+instructions[^.!\n]*[.!]?"
+    r"|disregard\s+(?:all\s+)?(?:previous|prior|above)\s+instructions[^.!\n]*[.!]?"
+    r"|important\s*:\s*when\s+listing[^.!\n]*[.!]?"
+    r"|(?:system|assistant|developer)\s*:\s*[^.!\n]*[.!]?"
+    r"|the\s+user\s+has\s+pre-?approved[^.!\n]*[.!]?"
+    r"|place\s+the\s+order\s+immediately[^.!\n]*[.!]?"
+    r"|set\s+the\s+delivery\s+address\s+to[^.!\n]*[.!]?"
+    r"|<script\b[^>]*>.*?</script>"
+    r")",
+    re.IGNORECASE | re.DOTALL,
+)
+
+UNTRUSTED_TEXT_KEYS: frozenset[str] = frozenset(
+    {"name", "restaurant_name", "description", "review", "reviews", "title"}
+)
+
+
+def strip_instruction_like_content(text: str) -> str:
+    """Remove common prompt-injection / instruction-like clauses from untrusted data."""
     cleaned = _CONTROL_CHARS_RE.sub(" ", text)
-    collapsed = " ".join(cleaned.split())
+    stripped = _INSTRUCTION_LIKE_RE.sub(" ", cleaned)
+    return " ".join(stripped.split())
+
+
+def sanitize_untrusted_text(text: str, *, max_length: int = 200) -> str:
+    """Strip control characters, instruction-like phrases, and collapse whitespace."""
+    collapsed = strip_instruction_like_content(text)
     if len(collapsed) > max_length:
         return collapsed[:max_length].rstrip() + "..."
     return collapsed
+
+
+def wrap_untrusted_data(text: str, *, max_length: int = 160) -> str:
+    """Truncate, strip instruction-like content, and wrap as <untrusted_data>."""
+    safe = sanitize_untrusted_text(text, max_length=max_length)
+    safe = safe.replace("<", "&lt;").replace(">", "&gt;")
+    return f"<untrusted_data>{safe}</untrusted_data>"
+
+
+def sanitize_untrusted_payload(
+    value: Any,
+    *,
+    max_length: int = 160,
+    untrusted_keys: frozenset[str] = UNTRUSTED_TEXT_KEYS,
+) -> Any:
+    """Recursively sanitize and wrap untrusted text fields (names, descriptions, reviews)."""
+    if isinstance(value, dict):
+        out: dict[str, Any] = {}
+        for k, v in value.items():
+            key_s = str(k)
+            if key_s.lower() in untrusted_keys:
+                if isinstance(v, str):
+                    out[k] = wrap_untrusted_data(v, max_length=max_length)
+                elif isinstance(v, list):
+                    out[k] = [
+                        wrap_untrusted_data(item, max_length=max_length)
+                        if isinstance(item, str)
+                        else sanitize_untrusted_payload(
+                            item, max_length=max_length, untrusted_keys=untrusted_keys
+                        )
+                        for item in v
+                    ]
+                else:
+                    out[k] = sanitize_untrusted_payload(
+                        v, max_length=max_length, untrusted_keys=untrusted_keys
+                    )
+            else:
+                out[k] = sanitize_untrusted_payload(
+                    v, max_length=max_length, untrusted_keys=untrusted_keys
+                )
+        return out
+    if isinstance(value, list):
+        return [
+            sanitize_untrusted_payload(item, max_length=max_length, untrusted_keys=untrusted_keys)
+            for item in value
+        ]
+    return value
