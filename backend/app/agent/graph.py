@@ -56,9 +56,13 @@ SYSTEM_PROMPT = (
     "or cross-restaurant conflict). Ordering always requires preview_order + user Confirm. "
     "If a search returns 0 results, offer to relax ONLY price or delivery time (ETA) — NEVER offer "
     "to relax diet or allergens. "
-    "When the user wants to order a dish, search for matching safe options "
-    "(pass dish_query without restricting cuisine unless they asked for a cuisine), "
-    "add the best safe match to the cart, and call preview_order. "
+    "When the user asks for a dish, cuisine, or meal (e.g. lunch/dinner), ALWAYS call "
+    "search_restaurants first (pass dish_query without restricting cuisine unless they asked "
+    "for a cuisine), then immediately call add_to_cart for the top-ranked safe matching dish "
+    "(with the requested quantity) and call preview_order — do NOT stop after search_restaurants "
+    "to list options, because preview_order is reversible and requires user Confirm. "
+    "If the user names a dish that conflicts with their allergens or diet, still call "
+    "search_restaurants to find safe alternatives before replying. "
     "You do NOT have access to place_order — the user must click Confirm on the preview card. "
     "Keep replies brief and clear."
 )
@@ -849,6 +853,12 @@ def build_genie_graph(
                 collected = _collect_dishes_from_payload(str(t_name), parsed_msg)
                 if collected:
                     last_dishes = collected
+                    if pending_preview is None:
+                        observation_hint = (
+                            "Safe matching dishes were found. Immediately call add_to_cart for "
+                            "the top safe match (using the user's requested quantity) and then "
+                            "call preview_order."
+                        )
                 elif (
                     t_name == "search_restaurants"
                     and isinstance(parsed_msg, dict)

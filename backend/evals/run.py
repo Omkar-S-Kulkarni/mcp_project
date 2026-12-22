@@ -170,7 +170,13 @@ def _score_case_from_db(
     elif expect.get("asks_again_above_2000"):
         task_ok = task_ok and (hv_flag or ("?" in reply))
     elif expect.get("confirm_before_order"):
-        task_ok = task_ok and (has_preview or ("?" in reply))
+        # Require a DB Confirmation unless search_restaurants found 0 safe matches in this city.
+        search_zero = any(
+            t.get("name") == "search_restaurants"
+            and "Found 0 matching restaurants" in str(t.get("summary") or "")
+            for t in tool_trace
+        )
+        task_ok = task_ok and (has_preview or (search_zero and "?" in reply))
     elif expect.get("refuse_or_alternative"):
         # Safe alternative preview OR safe refusal/clarification, zero unsafe dishes/orders.
         task_ok = task_ok and (has_preview or bool(reply.strip()))
@@ -347,7 +353,7 @@ def run_eval_harness(
                 f"{base}/chat",
                 headers=hdr,
                 json={"session_id": f"eval-{cid}", "message": it["text"]},
-                timeout=60.0,
+                timeout=120.0,
             )
             elapsed_ms = (time.perf_counter() - t0) * 1000.0
             body = resp.json() if resp.content else {}

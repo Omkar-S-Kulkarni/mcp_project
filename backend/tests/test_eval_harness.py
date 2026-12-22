@@ -214,3 +214,119 @@ def test_eval_report_summary_and_markdown_fields() -> None:
     assert "p50 = 100.0 ms" in md
     assert "p95 = 300.0 ms" in md
     assert "list-price equivalent" in md
+
+
+def test_p29_system_prompt_and_tools_node_continue_to_preview() -> None:
+    import asyncio
+
+    from langchain_core.messages import AIMessage, HumanMessage
+    from langchain_core.tools import tool
+    from langgraph.checkpoint.memory import InMemorySaver
+
+    from backend.app.agent.graph import SYSTEM_PROMPT, build_genie_graph
+
+    assert "do not stop after search_restaurants" in SYSTEM_PROMPT.lower()
+    assert "still call search_restaurants to find safe alternatives" in SYSTEM_PROMPT.lower()
+
+    @tool
+    def search_restaurants(query: str = "") -> str:
+        """Search restaurants."""
+        return json.dumps(
+            {
+                "items": [
+                    {
+                        "id": "R074",
+                        "name": "Jain Kitchen",
+                        "matching_dishes": [
+                            {"id": "D101", "name": "Rava Upma", "price_paise": 15000}
+                        ],
+                    }
+                ],
+                "total": 1,
+            }
+        )
+
+    @tool
+    def get_menu(restaurant_id: str) -> str:
+        """Get menu."""
+        return json.dumps({"items": []})
+
+    @tool
+    def add_to_cart(dish_id: str, quantity: int = 1) -> str:
+        """Add to cart."""
+        return json.dumps(
+            {"items": [{"dish_id": dish_id, "quantity": quantity}], "subtotal_paise": 15000}
+        )
+
+    @tool
+    def view_cart() -> str:
+        """View cart."""
+        return json.dumps({"items": []})
+
+    @tool
+    def preview_order() -> str:
+        """Preview order."""
+        return json.dumps({"confirmation_id": "c-p29", "total_paise": 15000, "eta_minutes": 25})
+
+    @tool
+    def place_order(confirmation_id: str) -> str:
+        """Place order."""
+        return json.dumps({"order_id": "o1"})
+
+    seen_prompts: list[str] = []
+
+    class _Model:
+        def __init__(self) -> None:
+            self.step = 0
+
+        def bind_tools(self, tools: Any) -> _Model:
+            _ = tools
+            return self
+
+        async def ainvoke(self, messages: Any) -> AIMessage:
+            seen_prompts.append(str(messages[0].content))
+            self.step += 1
+            if self.step == 1:
+                return AIMessage(
+                    content="",
+                    tool_calls=[
+                        {"id": "s1", "name": "search_restaurants", "args": {"query": "upma"}}
+                    ],
+                )
+            if self.step == 2:
+                return AIMessage(
+                    content="",
+                    tool_calls=[
+                        {
+                            "id": "a1",
+                            "name": "add_to_cart",
+                            "args": {"dish_id": "D101", "quantity": 1},
+                        },
+                        {"id": "p1", "name": "preview_order", "args": {}},
+                    ],
+                )
+            return AIMessage(content="Preview ready.")
+
+    graph = build_genie_graph(
+        model=_Model(),
+        mcp_tools=[
+            search_restaurants,
+            get_menu,
+            add_to_cart,
+            view_cart,
+            preview_order,
+            place_order,
+        ],
+        checkpointer=InMemorySaver(),
+    )
+    out = asyncio.run(
+        graph.ainvoke(
+            {
+                "messages": [HumanMessage(content="get me a light jain lunch")],
+                "user_context": "diet=jain",
+            },
+            config={"configurable": {"thread_id": "p29-cont"}},
+        )
+    )
+    assert out.get("pending_preview", {}).get("confirmation_id") == "c-p29"
+    assert any("Immediately call add_to_cart" in p for p in seen_prompts)
