@@ -52,6 +52,37 @@ const ORDER_STAGES = [
   "DELIVERED",
 ] as const;
 
+const DEMO_PROFILES = [
+  {
+    label: "Veg + Peanut Allergy (Hyderabad)",
+    diet: "veg" as const,
+    city: "Hyderabad",
+    allergens: "peanut",
+    budget: 500,
+  },
+  {
+    label: "Jain Strict (Bengaluru)",
+    diet: "jain" as const,
+    city: "Bengaluru",
+    allergens: "",
+    budget: 450,
+  },
+  {
+    label: "Eggetarian (Mumbai)",
+    diet: "eggetarian" as const,
+    city: "Mumbai",
+    allergens: "shellfish",
+    budget: 600,
+  },
+  {
+    label: "Non-Veg (Delhi)",
+    diet: "nonveg" as const,
+    city: "Delhi",
+    allergens: "",
+    budget: 700,
+  },
+] as const;
+
 const SESSION_ID_STORAGE_KEY = "twiggy_genie_session_id";
 const DEMO_TOKEN_STORAGE_KEY = "twiggy_genie_demo_token";
 const ACTIVE_ORDER_STORAGE_KEY = "twiggy_genie_active_order_id";
@@ -554,18 +585,38 @@ export function GenieChat() {
     return data.token;
   }, [accountUser, token, diet, allergensText, city, budget, refreshCart]);
 
-  const startFreshProfile = async () => {
+  const startFreshProfile = async (override?: {
+    diet: "veg" | "jain" | "eggetarian" | "nonveg";
+    city: string;
+    allergens: string;
+    budget: number;
+  }) => {
     setError(null);
     setBusy(true);
+    const nextDiet = override ? override.diet : diet;
+    const nextCity = override ? override.city : city;
+    const nextAllergensText = override ? override.allergens : allergensText;
+    const nextBudget = override ? override.budget : budget;
+    if (override) {
+      setDiet(nextDiet);
+      setCity(nextCity);
+      setAllergensText(nextAllergensText);
+      setBudget(nextBudget);
+    }
     try {
-      const allergens = allergensText
+      const allergens = nextAllergensText
         .split(",")
         .map((s) => s.trim())
         .filter(Boolean);
       const res = await fetch(`${API_BASE}/api/eval/token`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ diet, allergens, city, budget }),
+        body: JSON.stringify({
+          diet: nextDiet,
+          allergens,
+          city: nextCity,
+          budget: nextBudget,
+        }),
       });
       if (!res.ok) {
         throw new Error(`Could not create demo profile (${res.status})`);
@@ -574,6 +625,7 @@ export function GenieChat() {
       setAccountUser(null);
       setToken(data.token);
       resetChatView();
+      setUsualSuggestion(null);
       if (typeof window !== "undefined") {
         window.sessionStorage.setItem(DEMO_TOKEN_STORAGE_KEY, data.token);
       }
@@ -801,29 +853,46 @@ export function GenieChat() {
     pendingPreview !== null && (!pendingPreview.requires_high_value_confirm || hvAck);
 
   return (
-    <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 px-4 py-6">
-      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-200 pb-4 dark:border-zinc-800">
+    <main
+      id="main-content"
+      className="mx-auto flex w-full max-w-6xl flex-col gap-5 px-3 py-4 pb-24 sm:px-6 sm:py-6 sm:pb-8"
+    >
+      <header className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-orange-200/80 bg-white/90 px-4 py-4 shadow-sm backdrop-blur dark:border-stone-800 dark:bg-stone-900/90">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Twiggy Genie Chat</h1>
-          <p className="text-sm text-zinc-600 dark:text-zinc-400">
-            LangGraph agent calling FastMCP tools. Only the Confirm button unlocks{" "}
-            <code className="rounded bg-zinc-100 px-1 dark:bg-zinc-800">place_order</code>.
+          <div className="flex items-center gap-2">
+            <span
+              aria-hidden="true"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-orange-600 text-sm font-bold text-white"
+            >
+              TG
+            </span>
+            <h1 className="text-xl font-bold tracking-tight text-stone-900 sm:text-2xl dark:text-stone-50">
+              Twiggy Genie
+            </h1>
+          </div>
+          <p className="mt-1 text-xs text-stone-600 sm:text-sm dark:text-stone-400">
+            Allergen-safe ordering via FastMCP. Only{" "}
+            <strong className="text-stone-900 dark:text-stone-100">Confirm</strong> unlocks{" "}
+            <code className="rounded bg-orange-100 px-1 text-orange-900 dark:bg-stone-800 dark:text-orange-300">
+              place_order
+            </code>
+            .
           </p>
         </div>
-        <div className="flex gap-2">
+        <nav aria-label="Primary navigation" className="flex flex-wrap gap-2">
           <Link
             href="/"
-            className="rounded-md border border-zinc-300 px-3 py-1.5 text-sm hover:bg-zinc-50 dark:border-zinc-700 dark:hover:bg-zinc-900"
+            className="inline-flex min-h-[40px] items-center rounded-lg border border-stone-300 bg-white px-3 py-1.5 text-sm font-medium text-stone-800 hover:bg-stone-100 dark:border-stone-700 dark:bg-stone-900 dark:text-stone-100 dark:hover:bg-stone-800"
           >
             ← Restaurants
           </Link>
           <Link
             href="/profile"
-            className="rounded-md border border-zinc-300 px-3 py-1.5 text-sm hover:bg-zinc-50 dark:border-zinc-700 dark:hover:bg-zinc-900"
+            className="inline-flex min-h-[40px] items-center rounded-lg border border-stone-300 bg-white px-3 py-1.5 text-sm font-medium text-stone-800 hover:bg-stone-100 dark:border-stone-700 dark:bg-stone-900 dark:text-stone-100 dark:hover:bg-stone-800"
           >
             Profile &amp; MCP
           </Link>
-        </div>
+        </nav>
       </header>
 
       <ServerStatusBanner />
@@ -967,17 +1036,37 @@ export function GenieChat() {
         </label>
         <button
           type="button"
-          onClick={startFreshProfile}
+          onClick={() => void startFreshProfile()}
           disabled={busy}
-          className="rounded-md bg-zinc-900 px-3 py-1.5 text-sm font-medium text-white hover:bg-zinc-700 disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-900"
+          className="min-h-[40px] rounded-md bg-orange-600 px-3.5 py-1.5 text-sm font-medium text-white hover:bg-orange-500 disabled:opacity-50"
         >
           {token ? "New profile session" : "Start session"}
         </button>
         {token && (
-          <span className="text-xs text-emerald-700 dark:text-emerald-400">
+          <span className="text-xs font-medium text-emerald-700 dark:text-emerald-400">
             Session active ({diet}, {city})
           </span>
         )}
+        <div
+          role="group"
+          aria-label="One-click demo profiles"
+          className="mt-2 flex w-full flex-wrap items-center gap-2 border-t border-stone-200 pt-2.5 dark:border-stone-800"
+        >
+          <span className="text-xs font-medium text-stone-600 dark:text-stone-400">
+            One-click demo:
+          </span>
+          {DEMO_PROFILES.map((preset) => (
+            <button
+              key={preset.label}
+              type="button"
+              disabled={busy}
+              onClick={() => void startFreshProfile(preset)}
+              className="rounded-full border border-orange-300 bg-orange-50 px-3 py-1 text-xs font-medium text-orange-900 hover:bg-orange-100 disabled:opacity-50 dark:border-orange-800 dark:bg-orange-950/40 dark:text-orange-200"
+            >
+              {preset.label}
+            </button>
+          ))}
+        </div>
       </section>
 
       {error && (
@@ -1102,9 +1191,49 @@ export function GenieChat() {
                 <span>Total</span>
                 <span className="tabular-nums">{formatInr(pendingPreview.total_paise)}</span>
               </div>
-              <p className="mt-2 text-xs text-emerald-800 dark:text-emerald-300">
-                Safety receipt: {pendingPreview.safety_receipt.checks_passed.join(" · ")}
-              </p>
+              <div
+                aria-label="Safety receipt"
+                className="mt-3 rounded-md border border-emerald-300 bg-emerald-50/80 p-3 text-xs dark:border-emerald-800 dark:bg-emerald-950/30"
+              >
+                <p className="font-semibold text-emerald-900 dark:text-emerald-200">
+                  Safety Receipt ({pendingPreview.safety_receipt.all_passed ? "All Checks Passed" : "Review"})
+                </p>
+                <ul className="mt-1.5 flex flex-wrap gap-1.5">
+                  {pendingPreview.safety_receipt.checks_passed.map((chk, idx) => (
+                    <li
+                      key={idx}
+                      className="rounded-full bg-emerald-100 px-2 py-0.5 font-medium text-emerald-900 dark:bg-emerald-900 dark:text-emerald-100"
+                    >
+                      ✓ {chk}
+                    </li>
+                  ))}
+                </ul>
+                {pendingPreview.safety_receipt.excluded.length > 0 ? (
+                  <div className="mt-2 border-t border-emerald-200 pt-2 dark:border-emerald-800">
+                    <p className="font-medium text-stone-800 dark:text-stone-200">
+                      Excluded unsafe dishes at {pendingPreview.restaurant_name} (
+                      {pendingPreview.safety_receipt.excluded.length}):
+                    </p>
+                    <ul className="mt-1 space-y-1 text-stone-700 dark:text-stone-300">
+                      {pendingPreview.safety_receipt.excluded.map((ex) => {
+                        const why =
+                          ex.violations && ex.violations.length > 0
+                            ? ex.violations.map((v) => v.reason || v.detail).join("; ")
+                            : "Blocked by diet or allergen rule";
+                        return (
+                          <li key={ex.dish_id}>
+                            <span className="font-medium">{ex.name}</span> — {why}
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  </div>
+                ) : (
+                  <p className="mt-1.5 text-stone-600 dark:text-stone-400">
+                    Excluded dishes: none at this restaurant.
+                  </p>
+                )}
+              </div>
               {pendingPreview.warnings.length > 0 && (
                 <ul className="mt-2 list-disc pl-5 text-xs text-amber-900 dark:text-amber-200">
                   {pendingPreview.warnings.map((w, i) => (
@@ -1303,14 +1432,14 @@ export function GenieChat() {
           </details>
         </div>
 
-        <aside className="flex flex-col gap-4">
-          <section className="rounded-lg border border-zinc-200 p-4 dark:border-zinc-800">
+        <aside id="live-cart" aria-label="Live cart" className="flex flex-col gap-4">
+          <section className="rounded-xl border border-stone-200 bg-white p-4 shadow-sm dark:border-stone-800 dark:bg-stone-900">
             <h2 className="text-sm font-semibold">Live Cart (Server State)</h2>
             {cart.items.length === 0 ? (
-              <p className="mt-2 text-xs text-zinc-500">Cart is empty.</p>
+              <p className="mt-2 text-xs text-stone-500">Cart is empty.</p>
             ) : (
               <>
-                <p className="mt-1 text-xs text-zinc-600 dark:text-zinc-400">
+                <p className="mt-1 text-xs text-stone-600 dark:text-stone-400">
                   {cart.restaurant_name} ({cart.restaurant_id})
                 </p>
                 <ul className="mt-3 space-y-2 text-sm">
@@ -1323,7 +1452,7 @@ export function GenieChat() {
                     </li>
                   ))}
                 </ul>
-                <div className="mt-3 flex justify-between border-t border-zinc-200 pt-2 text-sm font-semibold dark:border-zinc-800">
+                <div className="mt-3 flex justify-between border-t border-stone-200 pt-2 text-sm font-semibold dark:border-stone-800">
                   <span>Subtotal</span>
                   <span className="tabular-nums">{formatInr(cart.subtotal_paise)}</span>
                 </div>
@@ -1332,6 +1461,24 @@ export function GenieChat() {
           </section>
         </aside>
       </div>
-    </div>
+
+      {cart.item_count > 0 && (
+        <div className="fixed inset-x-0 bottom-0 z-40 flex items-center justify-between border-t border-orange-200 bg-white/95 px-4 py-3 shadow-lg backdrop-blur lg:hidden dark:border-stone-800 dark:bg-stone-900/95">
+          <div className="text-xs">
+            <p className="font-semibold text-stone-900 dark:text-stone-100">
+              {cart.item_count} item{cart.item_count === 1 ? "" : "s"} ·{" "}
+              {formatInr(cart.subtotal_paise)}
+            </p>
+            <p className="text-stone-600 dark:text-stone-400">{cart.restaurant_name}</p>
+          </div>
+          <a
+            href="#live-cart"
+            className="inline-flex min-h-[40px] items-center rounded-lg bg-orange-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-orange-500"
+          >
+            View Cart
+          </a>
+        </div>
+      )}
+    </main>
   );
 }

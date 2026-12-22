@@ -78,7 +78,11 @@ export interface SafetyReceipt {
   allergens_checked: string[];
   all_passed: boolean;
   checks_passed: string[];
-  excluded: Array<{ dish_id: string; name: string }>;
+  excluded: Array<{
+    dish_id: string;
+    name: string;
+    violations?: Array<{ code: string; reason: string; detail: string }>;
+  }>;
 }
 
 export interface OrderPreview {

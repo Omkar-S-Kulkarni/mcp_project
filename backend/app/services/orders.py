@@ -282,6 +282,40 @@ def preview_order(
         )
 
     receipt = _check_cart_safety(bundle, user)
+    cart_dish_ids = {dish.id for dish, _qty in bundle}
+    menu_dishes = list(
+        session.scalars(
+            select(Dish)
+            .where(Dish.restaurant_id == restaurant.id, Dish.id.notin_(cart_dish_ids))
+            .order_by(Dish.id)
+        ).all()
+    )
+    menu_excluded: list[ExcludedDishOut] = []
+    for menu_dish in menu_dishes:
+        safety = check_dish(
+            DishSafetyInput(
+                id=menu_dish.id,
+                name=menu_dish.name,
+                veg_type=menu_dish.veg_type,
+                jain_friendly=menu_dish.jain_friendly,
+                allergens=menu_dish.allergens,
+            ),
+            user.constraints,
+        )
+        if not safety.ok:
+            menu_excluded.append(
+                ExcludedDishOut(
+                    dish_id=menu_dish.id,
+                    name=menu_dish.name,
+                    violations=[
+                        SafetyViolationOut(code=v.code, reason=v.reason, detail=v.detail)
+                        for v in safety.violations
+                    ],
+                )
+            )
+            if len(menu_excluded) >= 10:
+                break
+    receipt = receipt.model_copy(update={"excluded": menu_excluded})
     address = _effective_address(user, delivery_address)
 
     preview_items: list[PreviewLineItemOut] = []
