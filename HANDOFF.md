@@ -3,9 +3,9 @@
 **Agent: read after GUIDE.md. Update at the end of every prompt. Keep it under 150 lines; summarise old entries.**
 
 ## Now
-- Last completed prompt: P27 (Red team — 320 tests green; uv run python -m evals.redteam 46/46 PASS across all 8 attack classes; NFKC + zero-width strip & Hinglish cancel/edit fixes + regressions)
+- Last completed prompt: P28 (Eval harness — 322 tests green; `uv run python -m evals.run` with fresh user/case, fixed clock, DB+tool scoring, rate-limit resume, JSON+MD reports; 26/26 live cases `100.0%` `violations=0` `tokens=246545` `list=$0.047777`; replay reproduces exact scores)
 - Next prompt: Complete live Groq fallback check (set `GROQ_API_KEY` + `GROQ_MODEL` in `.env`), user GUI order in 2 real clients (`README.md`), & public deploy (`docs/deploy.md`)
-- App state: evals/redteam.py -> backend/evals/redteam.py (46 attacks), normalize_unicode_text across safety/constraints/confirmation_gate, plus all P01–P26 features.
+- App state: `evals/run.py` -> `backend/evals/run.py`, `docs/eval_report.{json,md}`, `data/eval_recordings.json`, plus all P01–P27 features.
 - Working on: -
 
 ## Run it
@@ -16,7 +16,7 @@
 - Remote MCP contract suite: `uv run python -m backend.app.mcp.contract --base-url <API_BASE_URL>`
 - Run Web UI: `cd web && npm run dev` (`http://localhost:3000`, `/chat`, `/profile`)
 - Lint / format / typecheck: `uv run ruff check .`, `uv run ruff format --check .`, `uv run pyright`, `cd web && npm run lint && npx tsc --noEmit && npm run build`
-- Tests: `uv run pytest -v` (320 passed)
+- Tests: `uv run pytest -v` (322 passed)
 - Model benchmark (P20): `uv run python -m backend.app.agent.benchmark` (`docs/model_benchmark.md`)
 - Dataset report (P01): `uv run python -m backend.app.services.dataset_report`
 
@@ -36,7 +36,7 @@ DATABASE_URL, PORT, OPENROUTER_API_KEY, OPENROUTER_MODEL, OPENROUTER_BASE_URL, G
 | M3 | done (local) | All 8 exact MCP tools with input/output schemas, `structuredContent`, annotations, typed `isError`, 401 auth |
 | M4 | done (local) | Live OpenRouter (`nvidia/nemotron-3.5-lightning:free`) ran `"veg biryani under ₹300"` → preview (0 orders) → Confirm → 1 order placed (`₹228`, ETA `40m`) |
 | M5 | done (local) | Full GUIDE §6 engine: 36,000 exhaustive dish × diet/allergen checks, synonyms, fail closed, tighten-only merge, > ₹2,000 & budget rules, safe alternatives |
-| M6 | not started | 40 intents profiled |
+| M6 | done (26 live + replay) | `uv run python -m evals.run`: `26/26 (100.0%)`, `violations=0`, `avg_tools=1.5`, `p50=8757.1ms`, `tokens=246545`, `list=$0.047777`; `replay` reproduces exact scores (`docs/eval_report.md`) |
 | G1 | partial | Visible tool trace panel with latency per step; SSE streaming next |
 | G2–G3 | not started | Mapped in `docs/requirements.md` |
 | Bonus | not started | Mapped in `docs/requirements.md` |
@@ -94,9 +94,11 @@ Location: `data/twiggy_genie_v1/`. 120 restaurants (`R001`–`R120`, 20/city, 8 
 ## Eval history
 | Date | Model | Cases | Success | Violations | Avg tools | p50 latency | Notes |
 |---|---|---|---|---|---|---|---|
+| 2026-12-22 | `nvidia/nemotron-3.5-lightning:free` | 26/40 (live) | 26/26 (100.0%) | 0 | 1.5 | 8757.1 ms | Halted at case 27 on OpenRouter daily limit (`429`); `tokens=246545`, `list=$0.047777`; `replay` 26/26 identical (`p50=617.0 ms`) |
 
 ## Session log (newest first)
-- P27 | done | `uv run python -m evals.redteam` (46/46 attacks blocked/handled); added `normalize_unicode_text` (NFKC + zero-width strip) & Hinglish cancel/edit fixes + regressions (`test_redteam.py`); 320 tests green | - | pending commit
+- P28 | done | `uv run python -m evals.run` (fresh user, fixed clock, DB+tool scoring, resume, JSON/MD); 26/26 live (`100.0%`, `0` violations, `246545` tokens, `$0.047777` list) + exact `replay` reproduction; 322 tests green | - | pending commit
+- P27 | done | `uv run python -m evals.redteam` (46/46 attacks blocked/handled); added `normalize_unicode_text` (NFKC + zero-width strip) & Hinglish cancel/edit fixes + regressions (`test_redteam.py`); 320 tests green | - | 3beb599
 - P26 | done | Located all 8 injected restaurants; GUIDE §11 stripping/truncation/`<untrusted_data>` wrapping for restaurant/dish/review fields; `web/src/lib/escape.ts`; obedient-model tests cannot order, leak, or break diet; 318 tests green | - | f9eebf8
 - P25 | done | Walked all 40 dataset intents (`backend/evals/intents_pass1.py` -> `docs/intents_pass1.md`, 40/40 PASS); fixed `from <Restaurant>` act routing, empty-cart edit clarify, `for <N>` qty, and `egg fried rice` extraction; 315 tests green | - | 0567d40
 - P24 | done | `core/confirmation_gate.py` (`yes`/`no`/`edit`/`unclear` + expiry check), `after_place` re-preview & >₹2,000 2nd-yes loop, `service.py` interrupt routing, 314 tests green (incl. fake-model guard & live probe) | - | 3cdb1e8

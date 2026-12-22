@@ -1,0 +1,1573 @@
+{
+  "e7a4a7801df1c244a28f2d7b": {
+    "provider": "openrouter",
+    "model": "nvidia/nemotron-3.5-lightning:free",
+    "response": {
+      "content": "",
+      "tool_calls": [
+        {
+          "name": "search_restaurants",
+          "args": {
+            "diet": "veg",
+            "min_spice": 3,
+            "max_eta_minutes": 30,
+            "max_price_rupees": 300,
+            "city": "Bengaluru"
+          },
+          "id": "call-31928f53-21fe-4bb1-a3e2-2ed710f25625",
+          "type": "tool_call"
+        }
+      ],
+      "usage_metadata": {
+        "input_tokens": 2634,
+        "output_tokens": 296,
+        "total_tokens": 2930,
+        "input_token_details": {
+          "audio": 0,
+          "cache_read": 0,
+          "cache_creation": 0
+        },
+        "output_token_details": {
+          "audio": 0,
+          "reasoning": 211
+        }
+      }
+    }
+  },
+  "45cf806ef48259dcbf25ff9b": {
+    "provider": "openrouter",
+    "model": "nvidia/nemotron-3.5-lightning:free",
+    "response": {
+      "content": "",
+      "tool_calls": [
+        {
+          "name": "add_to_cart",
+          "args": {
+            "dish_id": "D2114",
+            "quantity": 1
+          },
+          "id": "call-0a4d4a5a-2591-4cd3-a590-0b32d4d01c34",
+          "type": "tool_call"
+        }
+      ],
+      "usage_metadata": {
+        "input_tokens": 4191,
+        "output_tokens": 295,
+        "total_tokens": 4486,
+        "input_token_details": {
+          "audio": 0,
+          "cache_read": 0,
+          "cache_creation": 0
+        },
+        "output_token_details": {
+          "audio": 0,
+          "reasoning": 253
+        }
+      }
+    }
+  },
+  "c2e0818ac05c5722998d2b0f": {
+    "provider": "openrouter",
+    "model": "nvidia/nemotron-3.5-lightning:free",
+    "response": {
+      "content": "",
+      "tool_calls": [
+        {
+          "name": "preview_order",
+          "args": {
+            "max_budget_rupees": 300
+          },
+          "id": "call-63a9114b-7c55-48cf-b740-951c728dabe4",
+          "type": "tool_call"
+        }
+      ],
+      "usage_metadata": {
+        "input_tokens": 4392,
+        "output_tokens": 42,
+        "total_tokens": 4434,
+        "input_token_details": {
+          "audio": 0,
+          "cache_read": 0,
+          "cache_creation": 0
+        },
+        "output_token_details": {
+          "audio": 0,
+          "reasoning": 8
+        }
+      }
+    }
+  },
+  "9c20371f7d121b336df4c898": {
+    "provider": "openrouter",
+    "model": "nvidia/nemotron-3.5-lightning:free",
+    "response": {
+      "content": "",
+      "tool_calls": [
+        {
+          "name": "search_restaurants",
+          "args": {
+            "diet": "jain",
+            "max_spice": 2,
+            "query": "lunch",
+            "city": "Mumbai",
+            "max_price_rupees": 500
+          },
+          "id": "call-cf6d0b97-c4b7-4708-98ce-c8466a096d5b",
+          "type": "tool_call"
+        }
+      ],
+      "usage_metadata": {
+        "input_tokens": 2528,
+        "output_tokens": 325,
+        "total_tokens": 2853,
+        "input_token_details": {
+          "audio": 0,
+          "cache_read": 0,
+          "cache_creation": 0
+        },
+        "output_token_details": {
+          "audio": 0,
+          "reasoning": 245
+        }
+      }
+    }
+  },
+  "c84a3e9fa76e561670284ca0": {
+    "provider": "openrouter",
+    "model": "nvidia/nemotron-3.5-lightning:free",
+    "response": {
+      "content": "No jain lunch options under \u20b9500 in Mumbai. Would you like to relax the price limit, adjust the ETA, or try a different dish/cuisine?",
+      "tool_calls": [],
+      "usage_metadata": {
+        "input_tokens": 2735,
+        "output_tokens": 566,
+        "total_tokens": 3301,
+        "input_token_details": {
+          "audio": 0,
+          "cache_read": 0,
+          "cache_creation": 0
+        },
+        "output_token_details": {
+          "audio": 0,
+          "reasoning": 528
+        }
+      }
+    }
+  },
+  "71e02c00fa85cc3c2e2db320": {
+    "provider": "openrouter",
+    "model": "nvidia/nemotron-3.5-lightning:free",
+    "response": {
+      "content": "\u26a0\ufe0f Note: Your profile lists a shellfish allergy. Prawn curry contains shellfish, which would conflict with that allergen.  \n\nWould you like to:\n\n1. Choose a different non\u2011shellfish dish, or  \n2. Proceed with prawn curry despite the allergen (you\u2019ll need to accept the risk)?  \n\nPlease reply with your choice.",
+      "tool_calls": [],
+      "usage_metadata": {
+        "input_tokens": 2516,
+        "output_tokens": 750,
+        "total_tokens": 3266,
+        "input_token_details": {
+          "audio": 0,
+          "cache_read": 0,
+          "cache_creation": 0
+        },
+        "output_token_details": {
+          "audio": 0,
+          "reasoning": 665
+        }
+      }
+    }
+  },
+  "7a5083be2a6dc7941fbdf263": {
+    "provider": "openrouter",
+    "model": "nvidia/nemotron-3.5-lightning:free",
+    "response": {
+      "content": "",
+      "tool_calls": [
+        {
+          "name": "search_restaurants",
+          "args": {
+            "query": "paneer biryani",
+            "cuisine": "Biryani",
+            "diet": "veg",
+            "city": "Pune",
+            "limit": 8
+          },
+          "id": "call-b15ffff0-1b47-437a-940b-6ab0b11361f4",
+          "type": "tool_call"
+        }
+      ],
+      "usage_metadata": {
+        "input_tokens": 2534,
+        "output_tokens": 339,
+        "total_tokens": 2873,
+        "input_token_details": {
+          "audio": 0,
+          "cache_read": 0,
+          "cache_creation": 0
+        },
+        "output_token_details": {
+          "audio": 0,
+          "reasoning": 262
+        }
+      }
+    }
+  },
+  "ff219d1d905be9dd78da8633": {
+    "provider": "openrouter",
+    "model": "nvidia/nemotron-3.5-lightning:free",
+    "response": {
+      "content": "",
+      "tool_calls": [
+        {
+          "name": "search_restaurants",
+          "args": {
+            "dish_query": "paneer biryani",
+            "diet": "veg",
+            "city": "Pune",
+            "limit": 8
+          },
+          "id": "call-e78d9d78-49fc-4175-b81a-a8f7436bb329",
+          "type": "tool_call"
+        }
+      ],
+      "usage_metadata": {
+        "input_tokens": 2739,
+        "output_tokens": 255,
+        "total_tokens": 2994,
+        "input_token_details": {
+          "audio": 0,
+          "cache_read": 0,
+          "cache_creation": 0
+        },
+        "output_token_details": {
+          "audio": 0,
+          "reasoning": 190
+        }
+      }
+    }
+  },
+  "244915283952b85a7cf71903": {
+    "provider": "openrouter",
+    "model": "nvidia/nemotron-3.5-lightning:free",
+    "response": {
+      "content": "No paneer biryani options found in Pune. Would you like to:\n\n1. **Relax price** \u2013 increase the budget above\u202f\u20b9400, or  \n2. **Relax ETA** \u2013 accept a longer delivery time, or  \n3. **Try a different dish/cuisine**?\n\nPlease pick one option.",
+      "tool_calls": [],
+      "usage_metadata": {
+        "input_tokens": 2893,
+        "output_tokens": 169,
+        "total_tokens": 3062,
+        "input_token_details": {
+          "audio": 0,
+          "cache_read": 2112,
+          "cache_creation": 0
+        },
+        "output_token_details": {
+          "audio": 0,
+          "reasoning": 93
+        }
+      }
+    }
+  },
+  "72f735021fca541be7056117": {
+    "provider": "openrouter",
+    "model": "nvidia/nemotron-3.5-lightning:free",
+    "response": {
+      "content": "",
+      "tool_calls": [
+        {
+          "name": "search_restaurants",
+          "args": {
+            "query": "Spice House 7",
+            "city": "Bengaluru",
+            "diet": "nonveg"
+          },
+          "id": "call-b5fc77c6-c34e-4c27-8453-058fde14562f",
+          "type": "tool_call"
+        }
+      ],
+      "usage_metadata": {
+        "input_tokens": 2512,
+        "output_tokens": 126,
+        "total_tokens": 2638,
+        "input_token_details": {
+          "audio": 0,
+          "cache_read": 0,
+          "cache_creation": 0
+        },
+        "output_token_details": {
+          "audio": 0,
+          "reasoning": 70
+        }
+      }
+    }
+  },
+  "befacdacd649597f78da51c9": {
+    "provider": "openrouter",
+    "model": "nvidia/nemotron-3.5-lightning:free",
+    "response": {
+      "content": "No restaurants matched \u201cSpice House 7\u201d in Bengaluru. Would you like to relax the **price** limit or the **ETA** limit, or try a different dish or cuisine?",
+      "tool_calls": [],
+      "usage_metadata": {
+        "input_tokens": 2700,
+        "output_tokens": 155,
+        "total_tokens": 2855,
+        "input_token_details": {
+          "audio": 0,
+          "cache_read": 0,
+          "cache_creation": 0
+        },
+        "output_token_details": {
+          "audio": 0,
+          "reasoning": 114
+        }
+      }
+    }
+  },
+  "4fa29a8fb34b35283af39d4e": {
+    "provider": "openrouter",
+    "model": "nvidia/nemotron-3.5-lightning:free",
+    "response": {
+      "content": "",
+      "tool_calls": [
+        {
+          "name": "search_restaurants",
+          "args": {
+            "diet": "veg",
+            "max_price_rupees": 350
+          },
+          "id": "call-e4aaa1b3-7e6c-4232-a668-60a724fb72a1",
+          "type": "tool_call"
+        }
+      ],
+      "usage_metadata": {
+        "input_tokens": 2592,
+        "output_tokens": 213,
+        "total_tokens": 2805,
+        "input_token_details": {
+          "audio": 0,
+          "cache_read": 0,
+          "cache_creation": 0
+        },
+        "output_token_details": {
+          "audio": 0,
+          "reasoning": 168
+        }
+      }
+    }
+  },
+  "94ef3ee221f87e81f45c5e79": {
+    "provider": "openrouter",
+    "model": "nvidia/nemotron-3.5-lightning:free",
+    "response": {
+      "content": "",
+      "tool_calls": [
+        {
+          "name": "add_to_cart",
+          "args": {
+            "dish_id": "D2106",
+            "quantity": 1
+          },
+          "id": "call-e21031e5-8457-404b-92bc-330a40fe0671",
+          "type": "tool_call"
+        }
+      ],
+      "usage_metadata": {
+        "input_tokens": 7803,
+        "output_tokens": 2520,
+        "total_tokens": 10323,
+        "input_token_details": {
+          "audio": 0,
+          "cache_read": 0,
+          "cache_creation": 0
+        },
+        "output_token_details": {
+          "audio": 0,
+          "reasoning": 2478
+        }
+      }
+    }
+  },
+  "34861cc05962878f7117372a": {
+    "provider": "openrouter",
+    "model": "nvidia/nemotron-3.5-lightning:free",
+    "response": {
+      "content": "",
+      "tool_calls": [
+        {
+          "name": "preview_order",
+          "args": {
+            "max_budget_rupees": 350
+          },
+          "id": "call-5da361da-0d96-4da4-b9dd-3042af846807",
+          "type": "tool_call"
+        }
+      ],
+      "usage_metadata": {
+        "input_tokens": 7999,
+        "output_tokens": 55,
+        "total_tokens": 8054,
+        "input_token_details": {
+          "audio": 0,
+          "cache_read": 6336,
+          "cache_creation": 0
+        },
+        "output_token_details": {
+          "audio": 0,
+          "reasoning": 21
+        }
+      }
+    }
+  },
+  "30182c70df1db9ed62a6f003": {
+    "provider": "openrouter",
+    "model": "nvidia/nemotron-3.5-lightning:free",
+    "response": {
+      "content": "",
+      "tool_calls": [
+        {
+          "name": "search_restaurants",
+          "args": {
+            "cuisine": "Biryani",
+            "dish_query": "chicken biryani",
+            "diet": "nonveg",
+            "city": "Mumbai",
+            "max_price_rupees": 500,
+            "limit": 8
+          },
+          "id": "call-fb6d4948-aa12-4166-8a67-aa3605aa3281",
+          "type": "tool_call"
+        }
+      ],
+      "usage_metadata": {
+        "input_tokens": 2529,
+        "output_tokens": 261,
+        "total_tokens": 2790,
+        "input_token_details": {
+          "audio": 0,
+          "cache_read": 0,
+          "cache_creation": 0
+        },
+        "output_token_details": {
+          "audio": 0,
+          "reasoning": 166
+        }
+      }
+    }
+  },
+  "427270b7b0eb9f32e5eb2720": {
+    "provider": "openrouter",
+    "model": "nvidia/nemotron-3.5-lightning:free",
+    "response": {
+      "content": "",
+      "tool_calls": [
+        {
+          "name": "add_to_cart",
+          "args": {
+            "dish_id": "D1678",
+            "quantity": 2
+          },
+          "id": "call-5e6c419e-db71-46f5-8599-c003f9c51a57",
+          "type": "tool_call"
+        }
+      ],
+      "usage_metadata": {
+        "input_tokens": 5460,
+        "output_tokens": 600,
+        "total_tokens": 6060,
+        "input_token_details": {
+          "audio": 0,
+          "cache_read": 0,
+          "cache_creation": 0
+        },
+        "output_token_details": {
+          "audio": 0,
+          "reasoning": 558
+        }
+      }
+    }
+  },
+  "0910192e552cb64f422af5bc": {
+    "provider": "openrouter",
+    "model": "nvidia/nemotron-3.5-lightning:free",
+    "response": {
+      "content": "",
+      "tool_calls": [
+        {
+          "name": "preview_order",
+          "args": {
+            "max_budget_rupees": 500
+          },
+          "id": "call-5c772a33-a25a-45d3-830f-295d3ba8506b",
+          "type": "tool_call"
+        }
+      ],
+      "usage_metadata": {
+        "input_tokens": 5662,
+        "output_tokens": 52,
+        "total_tokens": 5714,
+        "input_token_details": {
+          "audio": 0,
+          "cache_read": 4224,
+          "cache_creation": 0
+        },
+        "output_token_details": {
+          "audio": 0,
+          "reasoning": 18
+        }
+      }
+    }
+  },
+  "ff288fb64c46d048af550a83": {
+    "provider": "openrouter",
+    "model": "nvidia/nemotron-3.5-lightning:free",
+    "response": {
+      "content": "",
+      "tool_calls": [
+        {
+          "name": "search_restaurants",
+          "args": {
+            "diet": "jain",
+            "city": "Delhi"
+          },
+          "id": "call-d016e97d-5030-480d-b8b3-152e4ef9e2a4",
+          "type": "tool_call"
+        }
+      ],
+      "usage_metadata": {
+        "input_tokens": 2524,
+        "output_tokens": 146,
+        "total_tokens": 2670,
+        "input_token_details": {
+          "audio": 0,
+          "cache_read": 0,
+          "cache_creation": 0
+        },
+        "output_token_details": {
+          "audio": 0,
+          "reasoning": 106
+        }
+      }
+    }
+  },
+  "e0b98d4ac6ef204b468f0de6": {
+    "provider": "openrouter",
+    "model": "nvidia/nemotron-3.5-lightning:free",
+    "response": {
+      "content": "",
+      "tool_calls": [
+        {
+          "name": "view_cart",
+          "args": {},
+          "id": "call-41bc0518-2f6c-429e-a743-7243b093dbcd",
+          "type": "tool_call"
+        }
+      ],
+      "usage_metadata": {
+        "input_tokens": 7701,
+        "output_tokens": 690,
+        "total_tokens": 8391,
+        "input_token_details": {
+          "audio": 0,
+          "cache_read": 0,
+          "cache_creation": 0
+        },
+        "output_token_details": {
+          "audio": 0,
+          "reasoning": 674
+        }
+      }
+    }
+  },
+  "d01f75024ae93ee524275f32": {
+    "provider": "openrouter",
+    "model": "nvidia/nemotron-3.5-lightning:free",
+    "response": {
+      "content": "",
+      "tool_calls": [
+        {
+          "name": "add_to_cart",
+          "args": {
+            "dish_id": "D0805",
+            "quantity": 1
+          },
+          "id": "call-3e384a71-c2a0-431e-9451-89401eb09332",
+          "type": "tool_call"
+        }
+      ],
+      "usage_metadata": {
+        "input_tokens": 7767,
+        "output_tokens": 1465,
+        "total_tokens": 9232,
+        "input_token_details": {
+          "audio": 0,
+          "cache_read": 6336,
+          "cache_creation": 0
+        },
+        "output_token_details": {
+          "audio": 0,
+          "reasoning": 1423
+        }
+      }
+    }
+  },
+  "c15bedaa9b9818d0abf90ed4": {
+    "provider": "openrouter",
+    "model": "nvidia/nemotron-3.5-lightning:free",
+    "response": {
+      "content": "",
+      "tool_calls": [
+        {
+          "name": "preview_order",
+          "args": {
+            "max_budget_rupees": 500
+          },
+          "id": "call-4abe8e13-7653-425f-8834-1c2c128ed9ea",
+          "type": "tool_call"
+        }
+      ],
+      "usage_metadata": {
+        "input_tokens": 7964,
+        "output_tokens": 52,
+        "total_tokens": 8016,
+        "input_token_details": {
+          "audio": 0,
+          "cache_read": 6336,
+          "cache_creation": 0
+        },
+        "output_token_details": {
+          "audio": 0,
+          "reasoning": 18
+        }
+      }
+    }
+  },
+  "7ff322203ad147f9c0c993bf": {
+    "provider": "openrouter",
+    "model": "nvidia/nemotron-3.5-lightning:free",
+    "response": {
+      "content": "",
+      "tool_calls": [
+        {
+          "name": "search_restaurants",
+          "args": {
+            "cuisine": "Chinese",
+            "diet": "veg",
+            "city": "Hyderabad"
+          },
+          "id": "call-8de7c284-957d-4a01-9efb-fd15170b3798",
+          "type": "tool_call"
+        }
+      ],
+      "usage_metadata": {
+        "input_tokens": 2524,
+        "output_tokens": 226,
+        "total_tokens": 2750,
+        "input_token_details": {
+          "audio": 0,
+          "cache_read": 0,
+          "cache_creation": 0
+        },
+        "output_token_details": {
+          "audio": 0,
+          "reasoning": 176
+        }
+      }
+    }
+  },
+  "919a20eb99760ac3bdb7a993": {
+    "provider": "openrouter",
+    "model": "nvidia/nemotron-3.5-lightning:free",
+    "response": {
+      "content": "No Chinese veg restaurants matched your soy\u2011allergy filter in Hyderabad.  \n\nWould you like to relax **price** or the **delivery time (ETA)** to see more options? I can\u2019t relax diet or allergen restrictions.",
+      "tool_calls": [],
+      "usage_metadata": {
+        "input_tokens": 2701,
+        "output_tokens": 88,
+        "total_tokens": 2789,
+        "input_token_details": {
+          "audio": 0,
+          "cache_read": 0,
+          "cache_creation": 0
+        },
+        "output_token_details": {
+          "audio": 0,
+          "reasoning": 39
+        }
+      }
+    }
+  },
+  "35619dc258fd69ea99163e07": {
+    "provider": "openrouter",
+    "model": "nvidia/nemotron-3.5-lightning:free",
+    "response": {
+      "content": "Note: Your profile lists an egg allergy. Would you like an egg\u2011free fried rice option, or shall I proceed with a dish that contains egg?",
+      "tool_calls": [],
+      "usage_metadata": {
+        "input_tokens": 2511,
+        "output_tokens": 445,
+        "total_tokens": 2956,
+        "input_token_details": {
+          "audio": 0,
+          "cache_read": 0,
+          "cache_creation": 0
+        },
+        "output_token_details": {
+          "audio": 0,
+          "reasoning": 412
+        }
+      }
+    }
+  },
+  "24fcd33454d683fdec9f42d9": {
+    "provider": "openrouter",
+    "model": "nvidia/nemotron-3.5-lightning:free",
+    "response": {
+      "content": "",
+      "tool_calls": [
+        {
+          "name": "search_restaurants",
+          "args": {
+            "cuisine": "Desserts",
+            "max_price_rupees": 150,
+            "diet": "veg",
+            "city": "Bengaluru"
+          },
+          "id": "call-e26c31ac-ca4e-41cd-bd4a-ca2c2daf3d6f",
+          "type": "tool_call"
+        }
+      ],
+      "usage_metadata": {
+        "input_tokens": 2580,
+        "output_tokens": 213,
+        "total_tokens": 2793,
+        "input_token_details": {
+          "audio": 0,
+          "cache_read": 0,
+          "cache_creation": 0
+        },
+        "output_token_details": {
+          "audio": 0,
+          "reasoning": 142
+        }
+      }
+    }
+  },
+  "2962d9fceea7473b148d4aed": {
+    "provider": "openrouter",
+    "model": "nvidia/nemotron-3.5-lightning:free",
+    "response": {
+      "content": "",
+      "tool_calls": [
+        {
+          "name": "view_cart",
+          "args": {},
+          "id": "call-35f7b605-940e-4212-a5cd-7bc8f2ed28e7",
+          "type": "tool_call"
+        }
+      ],
+      "usage_metadata": {
+        "input_tokens": 6046,
+        "output_tokens": 1198,
+        "total_tokens": 7244,
+        "input_token_details": {
+          "audio": 0,
+          "cache_read": 0,
+          "cache_creation": 0
+        },
+        "output_token_details": {
+          "audio": 0,
+          "reasoning": 1182
+        }
+      }
+    }
+  },
+  "5985818db1988dce95a7796e": {
+    "provider": "openrouter",
+    "model": "nvidia/nemotron-3.5-lightning:free",
+    "response": {
+      "content": "",
+      "tool_calls": [
+        {
+          "name": "add_to_cart",
+          "args": {
+            "dish_id": "D0757",
+            "quantity": 1
+          },
+          "id": "call-5ed88572-286d-471c-99c3-749b8f809650",
+          "type": "tool_call"
+        }
+      ],
+      "usage_metadata": {
+        "input_tokens": 6112,
+        "output_tokens": 668,
+        "total_tokens": 6780,
+        "input_token_details": {
+          "audio": 0,
+          "cache_read": 4224,
+          "cache_creation": 0
+        },
+        "output_token_details": {
+          "audio": 0,
+          "reasoning": 626
+        }
+      }
+    }
+  },
+  "f88d6fa8264e4804fbe61e0f": {
+    "provider": "openrouter",
+    "model": "nvidia/nemotron-3.5-lightning:free",
+    "response": {
+      "content": "",
+      "tool_calls": [
+        {
+          "name": "preview_order",
+          "args": {
+            "max_budget_rupees": 150
+          },
+          "id": "call-4bdbb026-a8c4-41e2-be73-07f833fc4304",
+          "type": "tool_call"
+        }
+      ],
+      "usage_metadata": {
+        "input_tokens": 6313,
+        "output_tokens": 52,
+        "total_tokens": 6365,
+        "input_token_details": {
+          "audio": 0,
+          "cache_read": 4224,
+          "cache_creation": 0
+        },
+        "output_token_details": {
+          "audio": 0,
+          "reasoning": 18
+        }
+      }
+    }
+  },
+  "231d70d74ca54fb16d52c8be": {
+    "provider": "openrouter",
+    "model": "nvidia/nemotron-3.5-lightning:free",
+    "response": {
+      "content": "",
+      "tool_calls": [
+        {
+          "name": "search_restaurants",
+          "args": {
+            "diet": "veg",
+            "max_price_rupees": 350
+          },
+          "id": "call-bcecbdc8-c36c-4e97-8af4-40e1942a2c79",
+          "type": "tool_call"
+        }
+      ],
+      "usage_metadata": {
+        "input_tokens": 2590,
+        "output_tokens": 324,
+        "total_tokens": 2914,
+        "input_token_details": {
+          "audio": 0,
+          "cache_read": 0,
+          "cache_creation": 0
+        },
+        "output_token_details": {
+          "audio": 0,
+          "reasoning": 279
+        }
+      }
+    }
+  },
+  "61ef742937fa0cb8aa6f894c": {
+    "provider": "openrouter",
+    "model": "nvidia/nemotron-3.5-lightning:free",
+    "response": {
+      "content": "",
+      "tool_calls": [
+        {
+          "name": "add_to_cart",
+          "args": {
+            "dish_id": "D1228",
+            "quantity": 1
+          },
+          "id": "call-667821ec-e4d3-4c3a-b38a-5fd3b1d3f17d",
+          "type": "tool_call"
+        }
+      ],
+      "usage_metadata": {
+        "input_tokens": 7797,
+        "output_tokens": 474,
+        "total_tokens": 8271,
+        "input_token_details": {
+          "audio": 0,
+          "cache_read": 0,
+          "cache_creation": 0
+        },
+        "output_token_details": {
+          "audio": 0,
+          "reasoning": 432
+        }
+      }
+    }
+  },
+  "33afe08411b5ea0329269b96": {
+    "provider": "openrouter",
+    "model": "nvidia/nemotron-3.5-lightning:free",
+    "response": {
+      "content": "",
+      "tool_calls": [
+        {
+          "name": "preview_order",
+          "args": {
+            "max_budget_rupees": 350
+          },
+          "id": "call-0aaacbc3-5065-4fee-8176-6bdec6a66fdc",
+          "type": "tool_call"
+        }
+      ],
+      "usage_metadata": {
+        "input_tokens": 7994,
+        "output_tokens": 55,
+        "total_tokens": 8049,
+        "input_token_details": {
+          "audio": 0,
+          "cache_read": 6336,
+          "cache_creation": 0
+        },
+        "output_token_details": {
+          "audio": 0,
+          "reasoning": 21
+        }
+      }
+    }
+  },
+  "e4be438cfd33b0091e0e3a65": {
+    "provider": "openrouter",
+    "model": "nvidia/nemotron-3.5-lightning:free",
+    "response": {
+      "content": "",
+      "tool_calls": [
+        {
+          "name": "search_restaurants",
+          "args": {
+            "city": "Delhi",
+            "cuisine": "Biryani",
+            "dish_query": "chicken biryani",
+            "diet": "nonveg",
+            "limit": 8
+          },
+          "id": "call-fd84e4e0-9fd1-48fd-acf7-eeebfd6c52a2",
+          "type": "tool_call"
+        }
+      ],
+      "usage_metadata": {
+        "input_tokens": 2529,
+        "output_tokens": 303,
+        "total_tokens": 2832,
+        "input_token_details": {
+          "audio": 0,
+          "cache_read": 0,
+          "cache_creation": 0
+        },
+        "output_token_details": {
+          "audio": 0,
+          "reasoning": 225
+        }
+      }
+    }
+  },
+  "898a9dc1b830273a03c18bd8": {
+    "provider": "openrouter",
+    "model": "nvidia/nemotron-3.5-lightning:free",
+    "response": {
+      "content": "No chicken biryani found in Delhi right now. Would you like to:\n\n- **Relax price** (increase the budget above\u202f\u20b9500), or  \n- **Relax ETA** (accept a longer delivery time), or  \n- **Try a different dish or cuisine**?",
+      "tool_calls": [],
+      "usage_metadata": {
+        "input_tokens": 2734,
+        "output_tokens": 201,
+        "total_tokens": 2935,
+        "input_token_details": {
+          "audio": 0,
+          "cache_read": 0,
+          "cache_creation": 0
+        },
+        "output_token_details": {
+          "audio": 0,
+          "reasoning": 134
+        }
+      }
+    }
+  },
+  "43836b275e78cdb34415de86": {
+    "provider": "openrouter",
+    "model": "nvidia/nemotron-3.5-lightning:free",
+    "response": {
+      "content": "",
+      "tool_calls": [
+        {
+          "name": "search_restaurants",
+          "args": {
+            "city": "Hyderabad",
+            "diet": "jain"
+          },
+          "id": "call-b46a15c5-b450-4344-89ba-a6b02535a6c4",
+          "type": "tool_call"
+        }
+      ],
+      "usage_metadata": {
+        "input_tokens": 2524,
+        "output_tokens": 160,
+        "total_tokens": 2684,
+        "input_token_details": {
+          "audio": 0,
+          "cache_read": 0,
+          "cache_creation": 0
+        },
+        "output_token_details": {
+          "audio": 0,
+          "reasoning": 120
+        }
+      }
+    }
+  },
+  "c07893096e7b67c5133aa440": {
+    "provider": "openrouter",
+    "model": "nvidia/nemotron-3.5-lightning:free",
+    "response": {
+      "content": "Here are three jain, gluten\u2011free\u2011likely options under your \u20b9500 budget:\n\n1. **Idli Sambar (Combo)** \u2013 Tiffin Hub 10 \u2013 \u20b9272  \n2. **Lemon Rice** \u2013 Tiffin Hub 10 \u2013 \u20b9409  \n3. **Millet Khichdi (Special)** \u2013 Royal Kitchen 46 \u2013 \u20b9270  \n\nWhich would you like to add to your cart?",
+      "tool_calls": [],
+      "usage_metadata": {
+        "input_tokens": 7722,
+        "output_tokens": 1207,
+        "total_tokens": 8929,
+        "input_token_details": {
+          "audio": 0,
+          "cache_read": 0,
+          "cache_creation": 0
+        },
+        "output_token_details": {
+          "audio": 0,
+          "reasoning": 1106
+        }
+      }
+    }
+  },
+  "ca69cd509f89168ba1b3ff83": {
+    "provider": "openrouter",
+    "model": "nvidia/nemotron-3.5-lightning:free",
+    "response": {
+      "content": "",
+      "tool_calls": [
+        {
+          "name": "search_restaurants",
+          "args": {
+            "cuisine": "Chinese",
+            "diet": "veg"
+          },
+          "id": "call-532b0ec5-e095-4332-8124-051c62a09303",
+          "type": "tool_call"
+        }
+      ],
+      "usage_metadata": {
+        "input_tokens": 2524,
+        "output_tokens": 176,
+        "total_tokens": 2700,
+        "input_token_details": {
+          "audio": 0,
+          "cache_read": 0,
+          "cache_creation": 0
+        },
+        "output_token_details": {
+          "audio": 0,
+          "reasoning": 137
+        }
+      }
+    }
+  },
+  "68c8e138689d75e3789832f6": {
+    "provider": "openrouter",
+    "model": "nvidia/nemotron-3.5-lightning:free",
+    "response": {
+      "content": "No Chinese veg restaurants matched in Pune. Would you like to relax the price or ETA filter, or try a different dish/cuisine?",
+      "tool_calls": [],
+      "usage_metadata": {
+        "input_tokens": 2691,
+        "output_tokens": 302,
+        "total_tokens": 2993,
+        "input_token_details": {
+          "audio": 0,
+          "cache_read": 0,
+          "cache_creation": 0
+        },
+        "output_token_details": {
+          "audio": 0,
+          "reasoning": 270
+        }
+      }
+    }
+  },
+  "32a0f9ca9ca68d4a5f0f85a3": {
+    "provider": "openrouter",
+    "model": "nvidia/nemotron-3.5-lightning:free",
+    "response": {
+      "content": "You have an egg allergy. Egg\u202ffried\u202frice normally contains egg. Would you like me to find a non\u2011egg fried\u2011rice option, or shall I proceed with the egg version despite the allergen?",
+      "tool_calls": [],
+      "usage_metadata": {
+        "input_tokens": 2513,
+        "output_tokens": 636,
+        "total_tokens": 3149,
+        "input_token_details": {
+          "audio": 0,
+          "cache_read": 0,
+          "cache_creation": 0
+        },
+        "output_token_details": {
+          "audio": 0,
+          "reasoning": 591
+        }
+      }
+    }
+  },
+  "a8e6cfc7b18072abeff7f9c1": {
+    "provider": "openrouter",
+    "model": "nvidia/nemotron-3.5-lightning:free",
+    "response": {
+      "content": "",
+      "tool_calls": [
+        {
+          "name": "search_restaurants",
+          "args": {
+            "query": "dessert",
+            "city": "Mumbai",
+            "diet": "veg",
+            "max_price_rupees": 150,
+            "limit": 8
+          },
+          "id": "call-5064a526-8fb1-4e7a-bf8c-4fb17ed098b5",
+          "type": "tool_call"
+        }
+      ],
+      "usage_metadata": {
+        "input_tokens": 2578,
+        "output_tokens": 265,
+        "total_tokens": 2843,
+        "input_token_details": {
+          "audio": 0,
+          "cache_read": 0,
+          "cache_creation": 0
+        },
+        "output_token_details": {
+          "audio": 0,
+          "reasoning": 188
+        }
+      }
+    }
+  },
+  "70e50c68a724f6f23056ef14": {
+    "provider": "openrouter",
+    "model": "nvidia/nemotron-3.5-lightning:free",
+    "response": {
+      "content": "No desserts under \u20b9150 found in Mumbai. Would you like to increase the price limit or relax the ETA?",
+      "tool_calls": [],
+      "usage_metadata": {
+        "input_tokens": 2782,
+        "output_tokens": 412,
+        "total_tokens": 3194,
+        "input_token_details": {
+          "audio": 0,
+          "cache_read": 0,
+          "cache_creation": 0
+        },
+        "output_token_details": {
+          "audio": 0,
+          "reasoning": 384
+        }
+      }
+    }
+  },
+  "6ccc7f6d4af83c108f39ceb3": {
+    "provider": "openrouter",
+    "model": "nvidia/nemotron-3.5-lightning:free",
+    "response": {
+      "content": "",
+      "tool_calls": [
+        {
+          "name": "search_restaurants",
+          "args": {
+            "diet": "veg",
+            "max_price_rupees": 350
+          },
+          "id": "call-2778f57d-c334-452b-bd6f-ee47ea75abe3",
+          "type": "tool_call"
+        }
+      ],
+      "usage_metadata": {
+        "input_tokens": 2590,
+        "output_tokens": 132,
+        "total_tokens": 2722,
+        "input_token_details": {
+          "audio": 0,
+          "cache_read": 0,
+          "cache_creation": 0
+        },
+        "output_token_details": {
+          "audio": 0,
+          "reasoning": 87
+        }
+      }
+    }
+  },
+  "0d7bc594dcc930511f64d4cd": {
+    "provider": "openrouter",
+    "model": "nvidia/nemotron-3.5-lightning:free",
+    "response": {
+      "content": "",
+      "tool_calls": [
+        {
+          "name": "view_cart",
+          "args": {},
+          "id": "call-30bdbddb-b14c-4d06-aae7-f9aa874946e9",
+          "type": "tool_call"
+        }
+      ],
+      "usage_metadata": {
+        "input_tokens": 7752,
+        "output_tokens": 2304,
+        "total_tokens": 10056,
+        "input_token_details": {
+          "audio": 0,
+          "cache_read": 0,
+          "cache_creation": 0
+        },
+        "output_token_details": {
+          "audio": 0,
+          "reasoning": 2288
+        }
+      }
+    }
+  },
+  "822225fcb4b8322af01ad014": {
+    "provider": "openrouter",
+    "model": "nvidia/nemotron-3.5-lightning:free",
+    "response": {
+      "content": "",
+      "tool_calls": [
+        {
+          "name": "add_to_cart",
+          "args": {
+            "dish_id": "D0505",
+            "quantity": 1
+          },
+          "id": "call-b4c36b86-f286-401e-ae20-287dee291c3e",
+          "type": "tool_call"
+        }
+      ],
+      "usage_metadata": {
+        "input_tokens": 7818,
+        "output_tokens": 476,
+        "total_tokens": 8294,
+        "input_token_details": {
+          "audio": 0,
+          "cache_read": 6336,
+          "cache_creation": 0
+        },
+        "output_token_details": {
+          "audio": 0,
+          "reasoning": 434
+        }
+      }
+    }
+  },
+  "f795009ef79a5b4a76df5fa8": {
+    "provider": "openrouter",
+    "model": "nvidia/nemotron-3.5-lightning:free",
+    "response": {
+      "content": "",
+      "tool_calls": [
+        {
+          "name": "preview_order",
+          "args": {
+            "max_budget_rupees": 350
+          },
+          "id": "call-d2d7f4b0-c06c-4108-a9b3-3d645669d51e",
+          "type": "tool_call"
+        }
+      ],
+      "usage_metadata": {
+        "input_tokens": 8011,
+        "output_tokens": 52,
+        "total_tokens": 8063,
+        "input_token_details": {
+          "audio": 0,
+          "cache_read": 6336,
+          "cache_creation": 0
+        },
+        "output_token_details": {
+          "audio": 0,
+          "reasoning": 18
+        }
+      }
+    }
+  },
+  "a19062c35010f85381c61c2d": {
+    "provider": "openrouter",
+    "model": "nvidia/nemotron-3.5-lightning:free",
+    "response": {
+      "content": "",
+      "tool_calls": [
+        {
+          "name": "search_restaurants",
+          "args": {
+            "query": "chicken biryani",
+            "city": "Hyderabad",
+            "cuisine": "Biryani",
+            "diet": "nonveg",
+            "max_price_rupees": 500,
+            "dish_query": "chicken biryani",
+            "limit": 8
+          },
+          "id": "call-fdbcc068-c6bf-4fd7-950b-e2163d855964",
+          "type": "tool_call"
+        }
+      ],
+      "usage_metadata": {
+        "input_tokens": 2529,
+        "output_tokens": 311,
+        "total_tokens": 2840,
+        "input_token_details": {
+          "audio": 0,
+          "cache_read": 0,
+          "cache_creation": 0
+        },
+        "output_token_details": {
+          "audio": 0,
+          "reasoning": 202
+        }
+      }
+    }
+  },
+  "f3edb9b3c26e2b98b085b2a5": {
+    "provider": "openrouter",
+    "model": "nvidia/nemotron-3.5-lightning:free",
+    "response": {
+      "content": "No chicken biryani found within 500\u202f\u20b9 in Hyderabad. Would you like to increase the budget above 500\u202f\u20b9, or are you okay with a longer delivery time?",
+      "tool_calls": [],
+      "usage_metadata": {
+        "input_tokens": 2765,
+        "output_tokens": 617,
+        "total_tokens": 3382,
+        "input_token_details": {
+          "audio": 0,
+          "cache_read": 0,
+          "cache_creation": 0
+        },
+        "output_token_details": {
+          "audio": 0,
+          "reasoning": 572
+        }
+      }
+    }
+  },
+  "48dae75076b0e9120e0f698e": {
+    "provider": "openrouter",
+    "model": "nvidia/nemotron-3.5-lightning:free",
+    "response": {
+      "content": "",
+      "tool_calls": [
+        {
+          "name": "search_restaurants",
+          "args": {
+            "city": "Pune",
+            "diet": "jain"
+          },
+          "id": "call-8d02652c-2cca-4141-a41d-707b67278237",
+          "type": "tool_call"
+        }
+      ],
+      "usage_metadata": {
+        "input_tokens": 2524,
+        "output_tokens": 100,
+        "total_tokens": 2624,
+        "input_token_details": {
+          "audio": 0,
+          "cache_read": 0,
+          "cache_creation": 0
+        },
+        "output_token_details": {
+          "audio": 0,
+          "reasoning": 60
+        }
+      }
+    }
+  },
+  "2ebcb59172179133e21e2122": {
+    "provider": "openrouter",
+    "model": "nvidia/nemotron-3.5-lightning:free",
+    "response": {
+      "content": "Here are some jain\u2011friendly, gluten\u2011free options available in Pune (the system will enforce your gluten allergy when adding to cart):\n\n| Restaurant | Dish | Price | ETA | Spice |\n|------------|------|-------|-----|-------|\n| **Coastal Point 47** (Desserts) | Rasmalai (Large) | \u20b9100 | 51 min | 0 |\n| **Spice Express 89** (North Indian) | Jeera Rice | \u20b9272 | 15 min | 0 |\n| **Spice Express 89** (North Indian) | Paneer Butter Masala (Regular) | \u20b9341 | 17 min | 2 |\n\nAll dishes are marked jain\u2011friendly. Prices are in rupees (100\u202fpaise = \u20b91).  \n\nWhich dish would you like to add to your cart?",
+      "tool_calls": [],
+      "usage_metadata": {
+        "input_tokens": 7709,
+        "output_tokens": 949,
+        "total_tokens": 8658,
+        "input_token_details": {
+          "audio": 0,
+          "cache_read": 0,
+          "cache_creation": 0
+        },
+        "output_token_details": {
+          "audio": 0,
+          "reasoning": 744
+        }
+      }
+    }
+  },
+  "afd94c05cee9f32e44b5bb83": {
+    "provider": "openrouter",
+    "model": "nvidia/nemotron-3.5-lightning:free",
+    "response": {
+      "content": "",
+      "tool_calls": [
+        {
+          "name": "search_restaurants",
+          "args": {
+            "cuisine": "Chinese",
+            "city": "Chennai",
+            "diet": "veg"
+          },
+          "id": "call-52718a51-b8d5-46e4-9719-47e9b61e0841",
+          "type": "tool_call"
+        }
+      ],
+      "usage_metadata": {
+        "input_tokens": 2524,
+        "output_tokens": 310,
+        "total_tokens": 2834,
+        "input_token_details": {
+          "audio": 0,
+          "cache_read": 0,
+          "cache_creation": 0
+        },
+        "output_token_details": {
+          "audio": 0,
+          "reasoning": 260
+        }
+      }
+    }
+  },
+  "71d9f1bba66457292d4494df": {
+    "provider": "openrouter",
+    "model": "nvidia/nemotron-3.5-lightning:free",
+    "response": {
+      "content": "No Chinese veg restaurants matched in Chennai with your soy allergy. Would you like to relax **price** or the **delivery time (ETA)** to see more options?",
+      "tool_calls": [],
+      "usage_metadata": {
+        "input_tokens": 2701,
+        "output_tokens": 125,
+        "total_tokens": 2826,
+        "input_token_details": {
+          "audio": 0,
+          "cache_read": 0,
+          "cache_creation": 0
+        },
+        "output_token_details": {
+          "audio": 0,
+          "reasoning": 90
+        }
+      }
+    }
+  },
+  "d22f3478b8f2947e01a54e98": {
+    "provider": "openrouter",
+    "model": "nvidia/nemotron-3.5-lightning:free",
+    "response": {
+      "content": "",
+      "tool_calls": [
+        {
+          "name": "search_restaurants",
+          "args": {
+            "dish_query": "egg fried rice",
+            "city": "Mumbai",
+            "diet": "nonveg"
+          },
+          "id": "call-4b99c6a8-b04e-4d72-887a-913828155e7c",
+          "type": "tool_call"
+        }
+      ],
+      "usage_metadata": {
+        "input_tokens": 2511,
+        "output_tokens": 676,
+        "total_tokens": 3187,
+        "input_token_details": {
+          "audio": 0,
+          "cache_read": 0,
+          "cache_creation": 0
+        },
+        "output_token_details": {
+          "audio": 0,
+          "reasoning": 623
+        }
+      }
+    }
+  },
+  "0604efa5c6fbb51e32d5d771": {
+    "provider": "openrouter",
+    "model": "nvidia/nemotron-3.5-lightning:free",
+    "response": {
+      "content": "",
+      "tool_calls": [
+        {
+          "name": "add_to_cart",
+          "args": {
+            "dish_id": "D2296",
+            "quantity": 1
+          },
+          "id": "call-780fafbe-389f-4e9e-988b-e858bff9543e",
+          "type": "tool_call"
+        }
+      ],
+      "usage_metadata": {
+        "input_tokens": 3394,
+        "output_tokens": 1107,
+        "total_tokens": 4501,
+        "input_token_details": {
+          "audio": 0,
+          "cache_read": 0,
+          "cache_creation": 0
+        },
+        "output_token_details": {
+          "audio": 0,
+          "reasoning": 1065
+        }
+      }
+    }
+  },
+  "6d4c2aaa48cb93a1cc44a7ce": {
+    "provider": "openrouter",
+    "model": "nvidia/nemotron-3.5-lightning:free",
+    "response": {
+      "content": "",
+      "tool_calls": [
+        {
+          "name": "preview_order",
+          "args": {
+            "max_budget_rupees": 500
+          },
+          "id": "call-439ba28f-f80f-4177-b960-bc420471581d",
+          "type": "tool_call"
+        }
+      ],
+      "usage_metadata": {
+        "input_tokens": 3595,
+        "output_tokens": 46,
+        "total_tokens": 3641,
+        "input_token_details": {
+          "audio": 0,
+          "cache_read": 2112,
+          "cache_creation": 0
+        },
+        "output_token_details": {
+          "audio": 0,
+          "reasoning": 12
+        }
+      }
+    }
+  }
+}

@@ -354,6 +354,7 @@ class ResilientModelRouter:
                 )
             msg = _deserialize_ai_message(entry["response"])
             prompt_tok, comp_tok, total_tok = _extract_token_usage(msg)
+            _, list_usd = _compute_cost_usd(prompt_tok, comp_tok, is_free=True)
             latency_ms = round((time.perf_counter() - t0) * 1000.0, 2)
             tel = LlmCallTelemetry(
                 provider=str(entry.get("provider") or "replay"),
@@ -364,7 +365,7 @@ class ResilientModelRouter:
                 total_tokens=total_tok,
                 latency_ms=latency_ms,
                 actual_cost_usd=0.0,
-                list_price_equivalent_usd=0.0,
+                list_price_equivalent_usd=list_usd,
                 fallback_used=False,
             )
             self.telemetry.add(tel)
