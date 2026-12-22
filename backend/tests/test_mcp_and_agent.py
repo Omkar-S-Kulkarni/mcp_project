@@ -428,7 +428,13 @@ def test_extract_json_payload_handles_content_blocks() -> None:
     assert _extract_json_payload("not json") is None
 
 
-def test_health_and_existing_rest_routes_with_mcp_mounted() -> None:
+def test_health_and_existing_rest_routes_with_mcp_mounted(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    db_url = _seed_temp_db(tmp_path)
+    monkeypatch.setenv("DATABASE_URL", db_url)
+    get_settings.cache_clear()
+    get_engine.cache_clear()
     app = create_app()
     try:
         with TestClient(app) as client:
@@ -438,3 +444,4 @@ def test_health_and_existing_rest_routes_with_mcp_mounted() -> None:
     finally:
         get_engine().dispose()
         get_engine.cache_clear()
+        get_settings.cache_clear()

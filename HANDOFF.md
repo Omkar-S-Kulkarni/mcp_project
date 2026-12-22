@@ -3,9 +3,9 @@
 **Agent: read after GUIDE.md. Update at the end of every prompt. Keep it under 150 lines; summarise old entries.**
 
 ## Now
-- Last completed prompt: P40 (Engineering pack — `.github/workflows/ci.yml`, `Dockerfile` + `.dockerignore`, git-history secret scan clean, `ARCHITECTURE.md`, `docs/demo_script.md`, `README.md` features/limits/docs, `.env.example` SQLite default, fresh-clone README run verified; 361 tests + 46 red-team + web build green)
-- Next prompt: Complete (P01–P40 done; optional: Run 2 & Run 3 live evals, GUI order in 2 real clients, & public Render+Vercel+Neon deploy via `docs/deploy.md`)
-- App state: `.github/workflows/ci.yml`, `Dockerfile`, `.dockerignore`, `ARCHITECTURE.md`, `docs/demo_script.md`, `README.md`, `.env.example`, plus all P01–P39 features.
+- Last completed prompt: P41 (Completion audit — audited all rows of `docs/requirements.md` against `GUIDE.md` §2/§3/§14 with observed evidence; fixed `.env` `DATABASE_URL` isolation bug in `test_health_and_existing_rest_routes_with_mcp_mounted`; all local/code requirements PASS, 4 external-action PARTIAL rows documented; 361/361 tests + 46/46 red-team + live smoke check green)
+- Next prompt: Complete (only external user actions remain: GUI orders in 2 desktop MCP clients, Render+Neon+Vercel deploy per `docs/deploy.md`, and Runs 2–3 evals once quota resets)
+- App state: `docs/requirements.md`, `backend/tests/test_mcp_and_agent.py`, plus all P01–P40 features.
 - Working on: -
 
 ## Run it
@@ -107,7 +107,8 @@ Location: `data/twiggy_genie_v1/`. 120 restaurants (`R001`–`R120`, 20/city, 8 
 | 2026-12-22 | `nvidia/nemotron-3.5-lightning:free` | 26/40 (live) | 26/26 (100.0%) | 0 | 1.5 | 8757.1 ms | Halted at case 27 on OpenRouter daily limit (`429`); `tokens=246545`, `list=$0.047777`; `replay` 26/26 identical (`p50=617.0 ms`) |
 
 ## Session log (newest first)
-- P40 | done | CI (`.github/workflows/ci.yml`), `Dockerfile` + `.dockerignore`, git-history secret scan (only test fixtures), `ARCHITECTURE.md`, `docs/demo_script.md`, `README.md`, `.env.example` SQLite default; fresh clone verified (`120`/`3000` seeded, `/health` & `/restaurants` 200), 361 tests + 46 red-team + web build green | - | pending commit
+- P41 | done | Full audit of `docs/requirements.md` (`GUIDE.md` §2/§3/§14): all local/code rows PASS, 4 external-action PARTIAL rows (2 GUI clients, public deploy, live Runs 2–3, live-site voice mic); fixed `.env` isolation in `test_mcp_and_agent.py`; 361 passed + 46 red-team + live smoke check | - | pending commit
+- P40 | done | CI (`.github/workflows/ci.yml`), `Dockerfile` + `.dockerignore`, git-history secret scan (only test fixtures), `ARCHITECTURE.md`, `docs/demo_script.md`, `README.md`, `.env.example` SQLite default; fresh clone verified (`120`/`3000` seeded, `/health` & `/restaurants` 200), 361 tests + 46 red-team + web build green | - | a8322ef
 - P39 | done | Expiring revocable group order links (`6c2f48a1b9d0`), guest add under own diet/allergens (no account), per-person split, host-only preview/place, `/group/[token]` UI; 361 tests green, web build green | - | 5b730c0
 - P38 | partial (Web Speech UI + backend gate verified; live-site browser mic check awaiting public deploy) | Web Speech input into editable transcript, `speechSynthesis` toggle, unsupported-browser fallback, spoken `yes` confirmation gate test; 359 tests green, web build green | Public deploy | 08725a9
 - P37 | done | Keyless Open-Meteo weather client (`600s` `TTLCache` + fallback), `GET /api/suggestions` (safety & hours filtered), `GenieChat.tsx` chips; 358 tests green, web build green | - | c8f2574
