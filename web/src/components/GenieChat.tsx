@@ -19,8 +19,26 @@ interface ChatMessage {
   content: string;
 }
 
+interface OrderStatusEvent {
+  order_id: string;
+  status: string;
+  note: string | null;
+  occurred_at: string;
+  remaining_eta_minutes: number | null;
+  eta_minutes: number;
+}
+
+const ORDER_STAGES = [
+  "PLACED",
+  "ACCEPTED",
+  "PREPARING",
+  "OUT_FOR_DELIVERY",
+  "DELIVERED",
+] as const;
+
 const SESSION_ID_STORAGE_KEY = "twiggy_genie_session_id";
 const DEMO_TOKEN_STORAGE_KEY = "twiggy_genie_demo_token";
+const ACTIVE_ORDER_STORAGE_KEY = "twiggy_genie_active_order_id";
 
 const EMPTY_CART: CartState = {
   restaurant_id: null,
@@ -64,6 +82,10 @@ export function GenieChat() {
   const [cart, setCart] = useState<CartState>(EMPTY_CART);
   const [pendingPreview, setPendingPreview] = useState<OrderPreview | null>(null);
   const [placedOrder, setPlacedOrder] = useState<PlacedOrder | null>(null);
+  const [orderEvents, setOrderEvents] = useState<OrderStatusEvent[]>([]);
+  const [trackingState, setTrackingState] = useState<"idle" | "live" | "reconnecting" | "done">(
+    "idle",
+  );
   const [hvAck, setHvAck] = useState(false);
 
   const [busy, setBusy] = useState(false);
@@ -71,6 +93,8 @@ export function GenieChat() {
   const [lastPrompt, setLastPrompt] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
+  const seenOrderStatusesRef = useRef<Set<string>>(new Set());
+  const lastOrderEventIdRef = useRef<string | null>(null);
 
   const restoreSessionHistory = useCallback(
     async (savedSid: string, bearerToken: string | null) => {
@@ -133,6 +157,137 @@ export function GenieChat() {
   }, [sessionId]);
 
   useEffect(() => {
+    if (placedOrder && typeof window !== "undefined") {
+      window.localStorage.setItem(ACTIVE_ORDER_STORAGE_KEY, placedOrder.order_id);
+    }
+  }, [placedOrder]);
+
+  useEffect(() => {
+    if (!placedOrder) return;
+    if (placedOrder.status === "DELIVERED" || placedOrder.status === "CANCELLED") {
+      return;
+    }
+
+    let cancelled = false;
+    let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+    let activeController: AbortController | null = null;
+    const orderId = placedOrder.order_id;
+
+    const connect = async () => {
+      if (cancelled) return;
+      activeController = new AbortController();
+      const headers: Record<string, string> = {};
+      if (token) {
+        headers.Authorization = `Bearer ${token}`;
+      }
+      if (lastOrderEventIdRef.current) {
+        headers["Last-Event-ID"] = lastOrderEventIdRef.current;
+      }
+
+      try {
+        const res = await fetch(`${API_BASE}/orders/${encodeURIComponent(orderId)}/events`, {
+          headers,
+          credentials: "include",
+          signal: activeController.signal,
+        });
+        if (!res.ok || !res.body) {
+          throw new Error(`Order stream failed (${res.status})`);
+        }
+        setTrackingState("live");
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = "";
+
+        const handleBlock = (block: string) => {
+          const lines = block.split(/\r?\n/);
+          let evName = "message";
+          let evId: string | null = null;
+          const dataLines: string[] = [];
+          for (const line of lines) {
+            if (line.startsWith("id:")) {
+              evId = line.slice(3).trim();
+            } else if (line.startsWith("event:")) {
+              evName = line.slice(6).trim();
+            } else if (line.startsWith("data:")) {
+              dataLines.push(line.slice(5).trim());
+            }
+          }
+          if (dataLines.length === 0) return;
+          let parsed: Record<string, unknown>;
+          try {
+            parsed = JSON.parse(dataLines.join("\n")) as Record<string, unknown>;
+          } catch {
+            return;
+          }
+          if (evName === "order_status") {
+            const st = String(parsed.status ?? "");
+            if (!st || seenOrderStatusesRef.current.has(st)) {
+              return;
+            }
+            seenOrderStatusesRef.current.add(st);
+            lastOrderEventIdRef.current = evId ?? st;
+            const entry = parsed as unknown as OrderStatusEvent;
+            setOrderEvents((prev) =>
+              prev.some((item) => item.status === entry.status) ? prev : [...prev, entry],
+            );
+            setPlacedOrder((prev) =>
+              prev && prev.order_id === orderId ? { ...prev, status: entry.status } : prev,
+            );
+            setMessages((prev) => {
+              const tag = `[Order ${orderId.slice(0, 8)}] ${entry.status}`;
+              if (prev.some((m) => m.role === "assistant" && m.content.startsWith(tag))) {
+                return prev;
+              }
+              const etaText =
+                entry.remaining_eta_minutes !== null && entry.remaining_eta_minutes !== undefined
+                  ? ` · ETA ${entry.remaining_eta_minutes} min`
+                  : "";
+              const noteText = entry.note ? ` — ${entry.note}` : "";
+              return [
+                ...prev,
+                { role: "assistant", content: `${tag}${noteText}${etaText}` },
+              ];
+            });
+          } else if (evName === "done") {
+            setTrackingState("done");
+          }
+        };
+
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done || cancelled) break;
+          buffer += decoder.decode(value, { stream: true });
+          const parts = buffer.split(/\r?\n\r?\n/);
+          buffer = parts.pop() ?? "";
+          for (const part of parts) {
+            if (part.trim() && !part.trim().startsWith(":")) {
+              handleBlock(part);
+            }
+          }
+        }
+        if (buffer.trim() && !buffer.trim().startsWith(":")) {
+          handleBlock(buffer);
+        }
+        if (!cancelled && !seenOrderStatusesRef.current.has("DELIVERED") && !seenOrderStatusesRef.current.has("CANCELLED")) {
+          setTrackingState("reconnecting");
+          reconnectTimer = setTimeout(() => void connect(), 2000);
+        }
+      } catch (err) {
+        if (cancelled || (err as Error).name === "AbortError") return;
+        setTrackingState("reconnecting");
+        reconnectTimer = setTimeout(() => void connect(), 2500);
+      }
+    };
+
+    void connect();
+    return () => {
+      cancelled = true;
+      if (activeController) activeController.abort();
+      if (reconnectTimer) clearTimeout(reconnectTimer);
+    };
+  }, [placedOrder, token]);
+
+  useEffect(() => {
     let active = true;
     (async () => {
       const savedSid =
@@ -156,6 +311,26 @@ export function GenieChat() {
           if (savedSid) {
             await restoreSessionHistory(savedSid, null);
           }
+          const savedOrderId =
+            typeof window !== "undefined"
+              ? window.localStorage.getItem(ACTIVE_ORDER_STORAGE_KEY)
+              : null;
+          if (savedOrderId && active) {
+            const ordRes = await fetch(`${API_BASE}/orders/${encodeURIComponent(savedOrderId)}`, {
+              credentials: "include",
+            });
+            if (ordRes.ok && active) {
+              const ord = await ordRes.json();
+              setPlacedOrder(ord as PlacedOrder);
+              if (Array.isArray(ord.events)) {
+                setOrderEvents(ord.events as OrderStatusEvent[]);
+                for (const ev of ord.events as OrderStatusEvent[]) {
+                  seenOrderStatusesRef.current.add(ev.status);
+                  lastOrderEventIdRef.current = ev.status;
+                }
+              }
+            }
+          }
           return;
         }
       } catch {
@@ -166,6 +341,27 @@ export function GenieChat() {
         await refreshCart(savedDemoToken);
         if (savedSid) {
           await restoreSessionHistory(savedSid, savedDemoToken);
+        }
+        const savedOrderId =
+          typeof window !== "undefined"
+            ? window.localStorage.getItem(ACTIVE_ORDER_STORAGE_KEY)
+            : null;
+        if (savedOrderId && active) {
+          const ordRes = await fetch(`${API_BASE}/orders/${encodeURIComponent(savedOrderId)}`, {
+            headers: { Authorization: `Bearer ${savedDemoToken}` },
+            credentials: "include",
+          });
+          if (ordRes.ok && active) {
+            const ord = await ordRes.json();
+            setPlacedOrder(ord as PlacedOrder);
+            if (Array.isArray(ord.events)) {
+              setOrderEvents(ord.events as OrderStatusEvent[]);
+              for (const ev of ord.events as OrderStatusEvent[]) {
+                seenOrderStatusesRef.current.add(ev.status);
+                lastOrderEventIdRef.current = ev.status;
+              }
+            }
+          }
         }
       }
     })();
@@ -180,12 +376,17 @@ export function GenieChat() {
     setToolTrace([]);
     setPendingPreview(null);
     setPlacedOrder(null);
+    setOrderEvents([]);
+    setTrackingState("idle");
+    seenOrderStatusesRef.current.clear();
+    lastOrderEventIdRef.current = null;
     setCart(EMPTY_CART);
     setHvAck(false);
     setStreamStatus(null);
     setLastPrompt(null);
     if (typeof window !== "undefined") {
       window.localStorage.removeItem(SESSION_ID_STORAGE_KEY);
+      window.localStorage.removeItem(ACTIVE_ORDER_STORAGE_KEY);
     }
   };
 
@@ -330,6 +531,17 @@ export function GenieChat() {
     }
   };
 
+  const activatePlacedOrder = useCallback((order: PlacedOrder) => {
+    setPlacedOrder((prev) => {
+      if (!prev || prev.order_id !== order.order_id) {
+        setOrderEvents([]);
+        seenOrderStatusesRef.current.clear();
+        lastOrderEventIdRef.current = null;
+      }
+      return order;
+    });
+  }, []);
+
   const applyChatResponse = (data: ChatResponse) => {
     setSessionId(data.session_id);
     setMessages((prev) => [...prev, { role: "assistant", content: data.reply }]);
@@ -338,7 +550,7 @@ export function GenieChat() {
     setPendingPreview(data.pending_preview);
     setHvAck(false);
     if (data.order) {
-      setPlacedOrder(data.order);
+      activatePlacedOrder(data.order);
     }
   };
 
@@ -454,7 +666,7 @@ export function GenieChat() {
           setPendingPreview(data.pending_preview);
           setHvAck(false);
           if (data.order) {
-            setPlacedOrder(data.order);
+            activatePlacedOrder(data.order);
           }
           setStreamStatus(null);
         } else if (evName === "error") {
@@ -835,15 +1047,67 @@ export function GenieChat() {
           )}
 
           {placedOrder && (
-            <section className="rounded-lg border border-emerald-400 bg-emerald-50 p-4 text-sm dark:border-emerald-700 dark:bg-emerald-950/30">
-              <p className="font-semibold text-emerald-900 dark:text-emerald-200">
-                Order placed — {placedOrder.status}
-              </p>
+            <section
+              aria-label="Live order tracking"
+              className="rounded-lg border border-emerald-400 bg-emerald-50 p-4 text-sm dark:border-emerald-700 dark:bg-emerald-950/30"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="font-semibold text-emerald-900 dark:text-emerald-200">
+                  Order — {placedOrder.status}
+                </p>
+                <span className="rounded bg-emerald-100 px-2 py-0.5 text-xs font-medium text-emerald-900 dark:bg-emerald-900 dark:text-emerald-100">
+                  {placedOrder.status === "DELIVERED" ||
+                  placedOrder.status === "CANCELLED" ||
+                  trackingState === "done"
+                    ? "Complete"
+                    : trackingState === "live"
+                      ? "Live SSE"
+                      : trackingState === "reconnecting"
+                        ? "Reconnecting…"
+                        : "Tracking"}
+                </span>
+              </div>
               <p className="mt-1 font-mono text-xs">{placedOrder.order_id}</p>
               <p className="mt-1">
                 {placedOrder.restaurant_name} · {formatInr(placedOrder.total_paise)} · ETA{" "}
                 {placedOrder.eta_minutes} min
               </p>
+              <ol className="mt-3 grid grid-cols-5 gap-1.5 text-[11px]">
+                {ORDER_STAGES.map((stage) => {
+                  const currentIdx = ORDER_STAGES.indexOf(
+                    placedOrder.status as (typeof ORDER_STAGES)[number],
+                  );
+                  const stageIdx = ORDER_STAGES.indexOf(stage);
+                  const reached = currentIdx >= stageIdx;
+                  return (
+                    <li
+                      key={stage}
+                      className={`rounded border px-2 py-1 text-center font-medium ${
+                        reached
+                          ? "border-emerald-600 bg-emerald-600 text-white"
+                          : "border-emerald-300 bg-white/60 text-zinc-500 dark:border-emerald-800 dark:bg-zinc-900/40"
+                      }`}
+                    >
+                      {stage.replace(/_/g, " ")}
+                    </li>
+                  );
+                })}
+              </ol>
+              {orderEvents.length > 0 && (
+                <ul className="mt-3 space-y-1 text-xs text-emerald-950 dark:text-emerald-200">
+                  {orderEvents.map((ev) => (
+                    <li key={ev.status} className="flex justify-between gap-2">
+                      <span>
+                        <strong>{ev.status}</strong>
+                        {ev.note ? ` — ${ev.note}` : ""}
+                      </span>
+                      <span className="font-mono text-[11px] text-zinc-600 dark:text-zinc-400">
+                        {new Date(ev.occurred_at).toLocaleTimeString()}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
             </section>
           )}
 
