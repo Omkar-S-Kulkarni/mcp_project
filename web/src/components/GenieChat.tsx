@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { ServerStatusBanner } from "@/components/ServerStatusBanner";
 import { API_BASE, fetchWithColdStartRetry } from "@/lib/api";
 import type {
@@ -13,6 +13,45 @@ import type {
   ToolTraceEntry,
   UserProfile,
 } from "@/lib/types";
+
+interface SpeechRecognitionAlternativeLike {
+  transcript: string;
+}
+
+interface SpeechRecognitionResultLike {
+  isFinal: boolean;
+  0: SpeechRecognitionAlternativeLike;
+}
+
+interface SpeechRecognitionEventLike {
+  results: ArrayLike<SpeechRecognitionResultLike>;
+}
+
+interface SpeechRecognitionLike {
+  lang: string;
+  interimResults: boolean;
+  continuous: boolean;
+  onresult: ((event: SpeechRecognitionEventLike) => void) | null;
+  onerror: ((event: { error?: string }) => void) | null;
+  onend: (() => void) | null;
+  start: () => void;
+  stop: () => void;
+}
+
+type SpeechRecognitionCtor = new () => SpeechRecognitionLike;
+
+function getSpeechRecognitionCtor(): SpeechRecognitionCtor | null {
+  if (typeof window === "undefined") return null;
+  const win = window as unknown as {
+    SpeechRecognition?: SpeechRecognitionCtor;
+    webkitSpeechRecognition?: SpeechRecognitionCtor;
+  };
+  return win.SpeechRecognition ?? win.webkitSpeechRecognition ?? null;
+}
+
+function subscribeNoop(): () => void {
+  return () => {};
+}
 
 interface ChatMessage {
   role: "user" | "assistant";
@@ -151,6 +190,20 @@ export function GenieChat() {
     "idle",
   );
   const [hvAck, setHvAck] = useState(false);
+  const [listening, setListening] = useState(false);
+  const [ttsEnabled, setTtsEnabled] = useState(false);
+  const [voiceError, setVoiceError] = useState<string | null>(null);
+  const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
+  const speechRecognitionSupported = useSyncExternalStore(
+    subscribeNoop,
+    () => getSpeechRecognitionCtor() !== null,
+    () => false,
+  );
+  const speechSynthesisSupported = useSyncExternalStore(
+    subscribeNoop,
+    () => typeof window !== "undefined" && "speechSynthesis" in window,
+    () => false,
+  );
 
   const [busy, setBusy] = useState(false);
   const [usualSuggestion, setUsualSuggestion] = useState<UsualOrderSuggestion | null>(null);
@@ -706,6 +759,66 @@ export function GenieChat() {
     return headers;
   };
 
+  const speakReply = useCallback(
+    (text: string) => {
+      if (!ttsEnabled || !speechSynthesisSupported || !text.trim()) return;
+      try {
+        window.speechSynthesis.cancel();
+        const utter = new SpeechSynthesisUtterance(text);
+        utter.lang = "en-IN";
+        window.speechSynthesis.speak(utter);
+      } catch {
+        // Ignore TTS synthesis errors in restricted browsers.
+      }
+    },
+    [ttsEnabled, speechSynthesisSupported],
+  );
+
+  const toggleVoiceInput = () => {
+    setVoiceError(null);
+    if (listening && recognitionRef.current) {
+      recognitionRef.current.stop();
+      setListening(false);
+      return;
+    }
+    const Ctor = getSpeechRecognitionCtor();
+    if (!Ctor) {
+      setVoiceError("Voice input is unavailable in this browser — type your message below.");
+      return;
+    }
+    try {
+      const rec = new Ctor();
+      rec.lang = "en-IN";
+      rec.interimResults = true;
+      rec.continuous = false;
+      rec.onresult = (event) => {
+        let combined = "";
+        for (let i = 0; i < event.results.length; i += 1) {
+          combined += event.results[i][0]?.transcript ?? "";
+        }
+        setInput(combined.trimStart());
+      };
+      rec.onerror = (ev) => {
+        setVoiceError(
+          ev.error === "not-allowed"
+            ? "Microphone permission denied. Type or allow mic access."
+            : `Voice error (${ev.error ?? "unknown"}). You can edit or type below.`,
+        );
+        setListening(false);
+      };
+      rec.onend = () => {
+        setListening(false);
+        recognitionRef.current = null;
+      };
+      recognitionRef.current = rec;
+      setListening(true);
+      rec.start();
+    } catch {
+      setListening(false);
+      setVoiceError("Could not start microphone. Type your message below.");
+    }
+  };
+
   const handleStop = () => {
     if (abortRef.current) {
       abortRef.current.abort();
@@ -811,6 +924,7 @@ export function GenieChat() {
             activatePlacedOrder(data.order);
           }
           setStreamStatus(null);
+          speakReply(data.reply);
         } else if (evName === "error") {
           const msg =
             typeof parsed.message === "string" ? parsed.message : "Streaming request failed.";
@@ -1408,42 +1522,93 @@ export function GenieChat() {
               e.preventDefault();
               void sendMessage();
             }}
-            className="flex gap-2"
+            className="flex flex-col gap-2"
           >
-            <input
-              type="text"
-              value={input}
-              onChange={(e) => setInput(e.target.value)}
-              placeholder='e.g. "veg biryani under ₹300"'
-              aria-label="Message Genie"
-              className="flex-1 rounded-md border border-zinc-300 bg-white px-3 py-2 text-sm dark:border-zinc-700 dark:bg-zinc-900"
-            />
-            {busy ? (
+            <div className="flex flex-wrap gap-2">
+              <input
+                type="text"
+                value={input}
+                onChange={(e) => setInput(e.target.value)}
+                placeholder={
+                  pendingPreview
+                    ? 'Edit or confirm (say/type "yes", "no", or changes)…'
+                    : 'e.g. "veg biryani under ₹300" (type or use Mic)'
+                }
+                aria-label="Message Genie (editable voice transcript)"
+                className="min-w-[200px] flex-1 rounded-md border border-stone-300 bg-white px-3 py-2 text-sm dark:border-stone-700 dark:bg-stone-900"
+              />
               <button
                 type="button"
-                onClick={handleStop}
-                className="rounded-md border border-red-400 bg-red-50 px-4 py-2 text-sm font-medium text-red-700 hover:bg-red-100 dark:border-red-700 dark:bg-red-950/40 dark:text-red-300"
+                onClick={toggleVoiceInput}
+                disabled={busy || !speechRecognitionSupported}
+                aria-pressed={listening}
+                aria-label={listening ? "Stop voice input" : "Start voice input"}
+                title={
+                  speechRecognitionSupported
+                    ? "Speak into editable box"
+                    : "Voice input unsupported in this browser"
+                }
+                className={`min-h-[40px] rounded-md border px-3 py-2 text-xs font-medium disabled:opacity-50 ${
+                  listening
+                    ? "border-red-500 bg-red-50 text-red-700 dark:border-red-700 dark:bg-red-950/40 dark:text-red-300"
+                    : "border-stone-300 bg-white text-stone-800 hover:bg-stone-100 dark:border-stone-700 dark:bg-stone-900 dark:text-stone-200"
+                }`}
               >
-                Stop
+                {listening ? "Listening… (Stop Mic)" : "Mic"}
               </button>
-            ) : (
-              <button
-                type="submit"
-                disabled={!input.trim()}
-                className="rounded-md bg-zinc-900 px-4 py-2 text-sm font-medium text-white hover:bg-zinc-700 disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-900"
-              >
-                Send
-              </button>
-            )}
-            {!busy && lastPrompt && (error || streamStatus === "Stopped.") && (
-              <button
-                type="button"
-                onClick={() => void sendMessage(lastPrompt, { isRetry: true })}
-                className="rounded-md border border-zinc-300 px-3 py-2 text-sm font-medium hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800"
-              >
-                Retry
-              </button>
-            )}
+              {busy ? (
+                <button
+                  type="button"
+                  onClick={handleStop}
+                  className="min-h-[40px] rounded-md border border-red-400 bg-red-50 px-4 py-2 text-sm font-medium text-red-700 hover:bg-red-100 dark:border-red-700 dark:bg-red-950/40 dark:text-red-300"
+                >
+                  Stop
+                </button>
+              ) : (
+                <button
+                  type="submit"
+                  disabled={!input.trim()}
+                  className="min-h-[40px] rounded-md bg-orange-600 px-4 py-2 text-sm font-medium text-white hover:bg-orange-500 disabled:opacity-50"
+                >
+                  Send
+                </button>
+              )}
+              {!busy && lastPrompt && (error || streamStatus === "Stopped.") && (
+                <button
+                  type="button"
+                  onClick={() => void sendMessage(lastPrompt, { isRetry: true })}
+                  className="min-h-[40px] rounded-md border border-stone-300 px-3 py-2 text-sm font-medium hover:bg-stone-100 dark:border-stone-700 dark:hover:bg-stone-800"
+                >
+                  Retry
+                </button>
+              )}
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-stone-600 dark:text-stone-400">
+              <div className="flex items-center gap-3">
+                <label className="inline-flex items-center gap-1.5">
+                  <input
+                    type="checkbox"
+                    checked={ttsEnabled}
+                    disabled={!speechSynthesisSupported}
+                    onChange={(e) => {
+                      setTtsEnabled(e.target.checked);
+                      if (!e.target.checked && speechSynthesisSupported) {
+                        window.speechSynthesis.cancel();
+                      }
+                    }}
+                  />
+                  Speak replies {speechSynthesisSupported ? "" : "(unsupported)"}
+                </label>
+                {!speechRecognitionSupported && (
+                  <span>Voice input unsupported in this browser — type above.</span>
+                )}
+              </div>
+              {voiceError && (
+                <span role="status" className="text-amber-700 dark:text-amber-300">
+                  {voiceError}
+                </span>
+              )}
+            </div>
           </form>
 
           <details
