@@ -62,6 +62,11 @@ _WORD_NUMBERS: dict[str, int] = {
     "nine": 9,
     "ten": 10,
     "dozen": 12,
+    "ek": 1,
+    "do": 2,
+    "teen": 3,
+    "char": 4,
+    "paanch": 5,
 }
 
 _PER_DISH_CUE_RE = re.compile(
@@ -78,12 +83,19 @@ _ETA_PATTERNS: tuple[re.Pattern[str], ...] = (
         r"\b(?:arrives?\s+in|within|under|below|less\s+than|max|in|<=)\s*(\d{1,3})\s*(?:minutes?|mins?|m)\b",
         re.IGNORECASE,
     ),
-    re.compile(r"\b(\d{1,3})\s*(?:minutes?|mins?)\s*(?:or\s+less|max|delivery|eta)?\b", re.I),
+    re.compile(
+        r"\b(\d{1,3})\s*(?:minutes?|mins?|min)\s*(?:ke\s+andar|mein|me|or\s+less|max|delivery|eta)?\b",
+        re.I,
+    ),
 )
 
 _MAX_PRICE_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(
         r"\b(?:under|below|less\s+than|within|upto|up\s+to|max(?:imum)?|at\s+most|not\s+more\s+than|<=)\s*(?:₹|rs\.?|inr)?\s*(\d{2,6})\b(?!\s*(?:minutes?|mins?|hr|hrs|hours?|km)\b)",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"(?:₹|rs\.?|inr)?\s*(\d{2,6})\s*(?:rupees?|rs\.?|rupaye)?\s*(?:ke\s+andar|se\s+kam|tak)\b",
         re.IGNORECASE,
     ),
     re.compile(
@@ -107,11 +119,15 @@ _RANGE_PRICE_RE = re.compile(
 
 _EXCLUSION_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(
-        r"\b(?:no|without|exclude|excluding|avoid|skip|hold\s+the)\s+([a-z][a-z_\s\-]{1,28}?)(?=\s*(?:,|and\b|or\b|that\b|under\b|below\b|within\b|in\b|for\b|\bi\b|\bi'm\b|with\b|$|\.|!|\?))",
+        r"\b(?:no|without|exclude|excluding|avoid|skip|hold\s+the|bina|bagair)\s+([a-z][a-z_\s\-]{1,28}?)(?=\s*(?:,|and\b|aur\b|or\b|that\b|under\b|below\b|within\b|in\b|for\b|ke\b|ka\b|ki\b|wala\b|chahiye\b|\bi\b|\bi'm\b|with\b|$|\.|!|\?))",
         re.IGNORECASE,
     ),
     re.compile(
-        r"\b(?:allergic\s+to|allergy\s+to|intolerant\s+to)\s+([a-z][a-z_\s\-]{1,28}?)(?=\s*(?:,|and\b|or\b|that\b|under\b|below\b|within\b|in\b|for\b|\bi\b|\bi'm\b|$|\.|!|\?))",
+        r"\b([a-z][a-z_\-]{1,24})\s+(?:bilkul\s+)?(?:nahi|mat|nahi\s+chahiye|mat\s+dalna)\b",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"\b(?:allergic\s+to|allergy\s+to|intolerant\s+to)\s+([a-z][a-z_\s\-]{1,28}?)(?=\s*(?:,|and\b|aur\b|or\b|that\b|under\b|below\b|within\b|in\b|for\b|\bi\b|\bi'm\b|$|\.|!|\?))",
         re.IGNORECASE,
     ),
     re.compile(r"\b([a-z]+)[-\s]free\b", re.IGNORECASE),
@@ -142,11 +158,12 @@ _QTY_PLATES_RE = re.compile(
     re.IGNORECASE,
 )
 _QTY_WORD_RE = re.compile(
-    r"\b(one|two|three|four|five|six|seven|eight|nine|ten|dozen|a\s+couple\s+of|couple\s+of)\s+(?!minutes?\b|mins?\b|hours?\b|rupees?\b)([a-z]{3,20})\b",
+    r"\b(one|two|three|four|five|six|seven|eight|nine|ten|dozen|ek|do|teen|char|paanch|a\s+couple\s+of|couple\s+of)\s+(?!minutes?\b|mins?\b|hours?\b|rupees?\b|ke\b)([a-z]{3,20})\b",
     re.IGNORECASE,
 )
 _QTY_SHORT_RE = re.compile(
-    r"^\s*(?:make\s+it\s+|yes\s*,?\s*make\s+it\s+)?(\d{1,2}|two|three|four|five)\s*$", re.I
+    r"^\s*(?:make\s+it\s+|yes\s*,?\s*make\s+it\s+|haan\s*,?\s*(?:lekin|par)\s+)?(\d{1,2}|two|three|four|five|ek|do|teen|char|paanch)(?:\s+kar\s+do)?\s*$",
+    re.I,
 )
 
 _DISH_CANDIDATES_RE = re.compile(
@@ -256,7 +273,11 @@ class TightenedSessionState:
 
 def _extract_eta(text: str) -> int | None:
     lowered = text.lower()
-    if re.search(r"\b(?:under|within|in)\s+(?:half\s+an\s+hour|half\s+hour|30\s*min)\b", lowered):
+    if re.search(
+        r"\b(?:under|within|in)\s+(?:half\s+an\s+hour|half\s+hour|30\s*min)\b|"
+        r"\baadhe\s+ghante\s*(?:ke\s+andar|mein|me)?\b",
+        lowered,
+    ):
         return 30
     if re.search(r"\b(?:under|within|in)\s+(?:an\s+hour|1\s*hour|one\s+hour)\b", lowered):
         return 60
@@ -301,10 +322,12 @@ def _extract_prices(text: str) -> tuple[int | None, int | None]:
 
 def _extract_spice(text: str) -> tuple[int | None, int | None, str | None]:
     lowered = text.lower()
-    if re.search(r"\b(?:extra\s+spicy|very\s+spicy|super\s+spicy|fiery)\b", lowered):
+    if re.search(r"\b(?:extra\s+spicy|very\s+spicy|super\s+spicy|fiery|zyada\s+teekha)\b", lowered):
         return 4, None, "extra_spicy"
     if re.search(
-        r"\b(?:not\s+spicy|no\s+spice|non[-\s]?spicy|mild(?:ly)?|less\s+spicy|light)\b", lowered
+        r"\b(?:not\s+spicy|no\s+spice|non[-\s]?spicy|mild(?:ly)?|less\s+spicy|light|"
+        r"kam\s+teekha|teekha\s+kam|bilkul\s+teekha\s+nahi|bina\s+mirch)\b",
+        lowered,
     ):
         return None, 2, "mild"
     if re.search(r"\b(?:medium\s+spic(?:e|y)|moderately\s+spicy)\b", lowered):
@@ -317,14 +340,14 @@ def _extract_spice(text: str) -> tuple[int | None, int | None, str | None]:
 def _extract_diet(text: str) -> Diet | None:
     lowered = text.lower()
     if re.search(r"\bjain\b", lowered) or re.search(
-        r"\bno\s+onion\s+(?:and\s+|or\s+)?no\s+garlic\b", lowered
+        r"\bno\s+onion\s+(?:and\s+|or\s+)?no\s+garlic\b|\bbina\s+pyaaz\s+lehsun\b", lowered
     ):
         return "jain"
     if re.search(r"\b(?:non[-\s]?veg(?:etarian)?)\b", lowered):
         return "nonveg"
     if re.search(r"\beggetarian\b", lowered):
         return "eggetarian"
-    if re.search(r"\b(?:pure\s+veg|vegetarian|veg)\b", lowered):
+    if re.search(r"\b(?:pure\s+veg|vegetarian|veg|shudh\s+shakahari|shakahari)\b", lowered):
         return "veg"
     return None
 

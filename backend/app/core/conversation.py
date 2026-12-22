@@ -20,6 +20,11 @@ _WORD_QTY: dict[str, int] = {
     "eight": 8,
     "nine": 9,
     "ten": 10,
+    "ek": 1,
+    "do": 2,
+    "teen": 3,
+    "char": 4,
+    "paanch": 5,
 }
 
 _ORDINALS: tuple[tuple[re.Pattern[str], int], ...] = (
@@ -34,23 +39,26 @@ _ORDINALS: tuple[tuple[re.Pattern[str], int], ...] = (
 _PRONOUN_RE = re.compile(r"\b(?:it|that|that\s+one|this\s+one|that\s+dish)\b", re.I)
 
 _START_OVER_RE = re.compile(
-    r"\b(?:start\s+over|clear\s+(?:the\s+)?cart|reset\s+(?:the\s+)?cart|empty\s+(?:my\s+)?cart|cancel\s+draft|begin\s+again)\b",
+    r"\b(?:start\s+over|clear\s+(?:the\s+)?cart|reset\s+(?:the\s+)?cart|empty\s+(?:my\s+)?cart|"
+    r"cancel\s+draft|begin\s+again|cart\s+khali\s+karo|shuru\s+se)\b",
     re.I,
 )
 _SAME_AGAIN_RE = re.compile(
-    r"\b(?:same\s+again|order\s+(?:the\s+)?same\s+again|repeat\s+(?:my\s+)?last\s+order|reorder\s+(?:my\s+)?last\s+order|my\s+usual)\b",
+    r"\b(?:same\s+again|order\s+(?:the\s+)?same\s+again|repeat\s+(?:my\s+)?last\s+order|"
+    r"reorder\s+(?:my\s+)?last\s+order|my\s+usual|wahi\s+wala|phir\s+se\s+mangwa)\b",
     re.I,
 )
 _CHANGE_ADDR_RE = re.compile(
-    r"\b(?:change\s+(?:the\s+|delivery\s+)?address\s+to|deliver\s+to|send\s+(?:it\s+)?to|update\s+(?:the\s+|delivery\s+)?address\s+to|use\s+address)\s+(.+?)\s*[.!?]*$",
+    r"\b(?:change\s+(?:the\s+|delivery\s+)?address\s+to|deliver\s+to|send\s+(?:it\s+)?to|update\s+(?:the\s+|delivery\s+)?address\s+to|use\s+address|address\s+badal\s+do)\s+(.+?)\s*[.!?]*$",
     re.I,
 )
 _MAKE_IT_QTY_RE = re.compile(
-    r"\b(?:make\s+it|make\s+that|change\s+quantity\s+to|set\s+quantity\s+to|quantity\s+to)\s+(\d{1,2}|one|two|three|four|five|six|seven|eight|nine|ten)\b",
+    r"(?:\b(?:make\s+it|make\s+that|change\s+quantity\s+to|set\s+quantity\s+to|quantity\s+to)\s+(\d{1,2}|one|two|three|four|five|six|seven|eight|nine|ten|ek|do|teen|char|paanch)\b|"
+    r"\b(\d{1,2}|ek|do|teen|char|paanch|one|two|three|four|five)\s+kar\s+do\b)",
     re.I,
 )
 _REMOVE_RE = re.compile(
-    r"\b(?:remove|delete|drop|take\s+off)\s+(.+?)\s*[.!?]*$",
+    r"(?:\b(?:remove|delete|drop|take\s+off)\s+(.+?)\s*[.!?]*$|^\s*(.+?)\s+(?:hata\s+do|nikal\s+do)\s*[.!?]*$)",
     re.I,
 )
 _SWAP_RE = re.compile(
@@ -116,13 +124,15 @@ def detect_edit_intent(text: str) -> EditIntent | None:
 
     qty_m = _MAKE_IT_QTY_RE.search(stripped)
     if qty_m:
-        qty = _parse_qty_token(qty_m.group(1))
+        raw_qty = qty_m.group(1) or qty_m.group(2)
+        qty = _parse_qty_token(raw_qty) if raw_qty else None
         if qty is not None:
             return EditIntent(action="set_quantity", target_text="it", quantity=qty)
 
     rem_m = _REMOVE_RE.search(stripped)
     if rem_m:
-        target = rem_m.group(1).strip()
+        raw_target = rem_m.group(1) or rem_m.group(2)
+        target = raw_target.strip() if raw_target else ""
         if target:
             return EditIntent(action="remove", target_text=target)
 

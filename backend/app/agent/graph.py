@@ -64,6 +64,9 @@ SYSTEM_PROMPT = (
     "If the user names a dish that conflicts with their allergens or diet, still call "
     "search_restaurants to find safe alternatives before replying. "
     "You do NOT have access to place_order — the user must click Confirm on the preview card. "
+    "Match the user's language style: if they write in Hinglish (Hindi words in Latin script like "
+    "'haan', 'nahi', 'bina', 'ke andar', 'kar do', 'chahiye'), reply naturally in friendly Hinglish "
+    "while keeping dish names, prices (₹), and safety warnings exact. "
     "Keep replies brief and clear."
 )
 

@@ -20,6 +20,7 @@ from backend.app.config import Settings, get_settings
 from backend.app.core.cache import TTLCache
 from backend.app.core.confirmation_gate import classify_confirmation_reply
 from backend.app.core.errors import AppError
+from backend.app.core.hinglish import is_hinglish
 from backend.app.core.logging_utils import sanitize_log_value
 from backend.app.core.security import redact_secrets
 from backend.app.schemas.cart import CartOut
@@ -143,11 +144,26 @@ def _build_response(
 
     reply = ""
     last_ai_text = ""
+    last_human_text = ""
     for msg in reversed(result.get("messages") or []):
-        if isinstance(msg, AIMessage) and isinstance(msg.content, str) and msg.content.strip():
+        if (
+            not last_ai_text
+            and isinstance(msg, AIMessage)
+            and isinstance(msg.content, str)
+            and msg.content.strip()
+        ):
             last_ai_text = msg.content.strip()
+        if (
+            not last_human_text
+            and isinstance(msg, HumanMessage)
+            and isinstance(msg.content, str)
+            and msg.content.strip()
+        ):
+            last_human_text = msg.content.strip()
+        if last_ai_text and last_human_text:
             break
 
+    hinglish_style = is_hinglish(last_human_text)
     if preview_obj is not None:
         if last_ai_text.startswith(
             ("This order is over ₹2,000", "Your previous order preview expired")
@@ -160,13 +176,20 @@ def _build_response(
                 if preview_obj.eta_breakdown is not None
                 else f"{preview_obj.eta_minutes} min"
             )
-            reply = (
-                f"I prepared your order from {preview_obj.restaurant_name} "
-                f"(Total: ₹{total_rs:.2f}, ETA: {eta_text}). "
-                "Review the preview and click Confirm to place your order."
-            )
+            if hinglish_style:
+                reply = (
+                    f"Maine {preview_obj.restaurant_name} se aapka order preview ready kar diya hai "
+                    f"(Total: ₹{total_rs:.2f}, ETA: {eta_text}). "
+                    "Preview check karke Confirm button dabayein."
+                )
+            else:
+                reply = (
+                    f"I prepared your order from {preview_obj.restaurant_name} "
+                    f"(Total: ₹{total_rs:.2f}, ETA: {eta_text}). "
+                    "Review the preview and click Confirm to place your order."
+                )
     else:
-        reply = last_ai_text or "Done."
+        reply = last_ai_text or ("Ho gaya." if hinglish_style else "Done.")
 
     return ChatResponse(
         session_id=session_id,

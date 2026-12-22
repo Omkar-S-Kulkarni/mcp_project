@@ -3,9 +3,9 @@
 **Agent: read after GUIDE.md. Update at the end of every prompt. Keep it under 150 lines; summarise old entries.**
 
 ## Now
-- Last completed prompt: P35 (Performance and resilience — `TTLCache` for search catalog (`107.67ms -> 0.75ms` service latency) & MCP tools (`60s` TTL), `compute_eta_breakdown` hoisted outside dish loop + deferred Pydantic serialization, explicit `15s/30s` MCP timeouts, `429` quota-exhausted message, `backend/evals/load_mcp_search.py`; 334 tests green)
+- Last completed prompt: P36 (Hinglish — Hinglish order/safety/yes/no/edit understanding across `constraints.py`, `conversation.py`, `confirmation_gate.py`, style-matched Hinglish replies via `core/hinglish.py` + `SYSTEM_PROMPT`; 356 tests green)
 - Next prompt: Run 2 & Run 3 of `uv run python -m evals.run` once OpenRouter daily quota resets (or add `GROQ_API_KEY` + `GROQ_MODEL` in `.env`), user GUI order in 2 real clients (`README.md`), & public deploy (`docs/deploy.md`)
-- App state: `backend/app/core/cache.py`, `backend/app/services/restaurants.py`, `backend/app/agent/service.py`, `backend/app/agent/router.py`, `backend/evals/load_mcp_search.py`, `backend/tests/test_perf_resilience.py`, plus all P01–P34 features.
+- App state: `backend/app/core/hinglish.py`, `backend/app/core/constraints.py`, `backend/app/core/conversation.py`, `backend/app/core/confirmation_gate.py`, `backend/app/agent/graph.py`, `backend/app/agent/service.py`, `backend/tests/test_hinglish.py`, plus all P01–P35 features.
 - Working on: -
 
 ## Run it
@@ -16,7 +16,7 @@
 - Remote MCP contract suite: `uv run python -m backend.app.mcp.contract --base-url <API_BASE_URL>`
 - Run Web UI: `cd web && npm run dev` (`http://localhost:3000`, `/chat`, `/profile`)
 - Lint / format / typecheck: `uv run ruff check .`, `uv run ruff format --check .`, `uv run pyright`, `cd web && npm run lint && npx tsc --noEmit && npm run build`
-- Tests: `uv run pytest -v` (334 passed)
+- Tests: `uv run pytest -v` (356 passed)
 - Model benchmark (P20): `uv run python -m backend.app.agent.benchmark` (`docs/model_benchmark.md`)
 - Dataset report (P01): `uv run python -m backend.app.services.dataset_report`
 
@@ -91,6 +91,7 @@ Location: `data/twiggy_genie_v1/`. 120 restaurants (`R001`–`R120`, 20/city, 8 
 | P33 | `core/preferences.py` + `services/preferences.py` + `4a8c91d2e3f0` (`preference_cleared_at`), `GET/DELETE /api/profile/preferences`, Genie context + UI banner | Suggests after 2 orders (IST meal-window aware), re-checks safety & open hours, unsafe usual disappears after allergy update, clearable, never auto-orders |
 | P34 | Warm-spice `layout.tsx`/`globals.css` (`focus-visible` + skip link), mobile sticky cart, 4 one-click demo profiles, `preview_order` `SafetyReceiptOut.excluded` | Rich Safety Receipt (checks passed + excluded dishes & reasons), 375px-friendly & keyboard-navigable UI, web build + 331 tests green |
 | P35 | `core/cache.py` (`TTLCache` for search catalog + MCP tools), per-restaurant `haversine_km`, deferred `RestaurantOut` slice, `15s/30s` MCP timeouts, `429` quota message | Search service `107.67ms -> 0.75ms`, 50 concurrent MCP search calls (`16.9 rps`, 0 errors), clear `429` quota message, 334 tests green |
+| P36 | `core/hinglish.py` (`is_hinglish`), Hinglish constraints (`peanut bilkul nahi`, `300 ke andar`, `kam teekha`, `aadhe ghante`), Hinglish yes/no/edit (`haan lekin do kar do` -> `edit`) | 22 Hinglish eval/safety/edit/reply tests pass; edits never treated as `yes`; Genie mirrors Hinglish style |
 
 ## Known issues and open questions
 - **Action needed from user**: create public GitHub repo + Neon + Render + Vercel (`docs/deploy.md`) for live public URL check (P07).
@@ -103,7 +104,8 @@ Location: `data/twiggy_genie_v1/`. 120 restaurants (`R001`–`R120`, 20/city, 8 
 | 2026-12-22 | `nvidia/nemotron-3.5-lightning:free` | 26/40 (live) | 26/26 (100.0%) | 0 | 1.5 | 8757.1 ms | Halted at case 27 on OpenRouter daily limit (`429`); `tokens=246545`, `list=$0.047777`; `replay` 26/26 identical (`p50=617.0 ms`) |
 
 ## Session log (newest first)
-- P35 | done | Catalog & MCP tool `TTLCache`, hoisted `haversine_km`, deferred pagination serialization (`107.67ms -> 0.75ms`), `15s/30s` MCP timeouts, `429` quota message, `load_mcp_search.py`; 334 tests green | - | pending commit
+- P36 | done | Hinglish orders, safety (`peanut bilkul nahi`), yes/no/edit (`haan lekin do kar do` -> `edit`), and style-matched replies (`core/hinglish.py` + `SYSTEM_PROMPT`); 356 tests green | - | pending commit
+- P35 | done | Catalog & MCP tool `TTLCache`, hoisted `haversine_km`, deferred pagination serialization (`107.67ms -> 0.75ms`), `15s/30s` MCP timeouts, `429` quota message, `load_mcp_search.py`; 334 tests green | - | a5cf6ab
 - P34 | done | Warm-spice accessible UI, mobile sticky cart, 4 one-click demo profiles, rich `SafetyReceiptOut` (`checks_passed` + `excluded` dishes & reasons); 331 tests green, web build green | - | d21e37b
 - P33 | done | Time-aware `"your usual"` (`core/preferences.py`, `services/preferences.py`, migration `4a8c91d2e3f0`), `GET/DELETE /api/profile/preferences`, safety/hours re-check, Genie context + UI Preview/Clear banner; 330 tests green, web build green | - | 0c6a95c
 - P32 | partial (local SSE + UI verified; deployed site check awaiting user Render/Vercel deploy) | `GET /orders/{order_id}/events` SSE + `Last-Event-ID` resume, 5-stage tracker + chat status push + dedup in `GenieChat.tsx`, 329 tests green, web build green | Public deploy | 7e446f4
