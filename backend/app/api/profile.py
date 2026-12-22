@@ -17,11 +17,14 @@ from backend.app.schemas.profile import (
     McpTokenCreateRequest,
     McpTokenCreateResponse,
     McpTokenMetaOut,
+    PreferenceMemoryClearOut,
+    PreferenceMemoryOut,
     ProfileOut,
     ProfileUpdateRequest,
     ProfileUpdateResponse,
 )
 from backend.app.services.auth import AuthenticatedUser
+from backend.app.services.preferences import clear_usual_preference, get_usual_preference
 from backend.app.services.profile import (
     build_client_configs,
     create_mcp_token,
@@ -112,3 +115,30 @@ def read_client_configs(
 ) -> McpClientConfigsOut:
     base = str(request.base_url).rstrip("/")
     return build_client_configs(f"{base}/mcp")
+
+
+@router.get("/api/profile/preferences", response_model=PreferenceMemoryOut)
+def read_preference_memory(
+    user: Annotated[AuthenticatedUser, Depends(get_current_user)],
+    db: Annotated[Session, Depends(get_db)],
+    clock: Annotated[Callable[[], datetime], Depends(get_clock)],
+) -> PreferenceMemoryOut:
+    return get_usual_preference(db, user, now=clock())
+
+
+@router.delete("/api/profile/preferences", response_model=PreferenceMemoryClearOut)
+def delete_preference_memory(
+    user: Annotated[AuthenticatedUser, Depends(get_current_user)],
+    db: Annotated[Session, Depends(get_db)],
+    clock: Annotated[Callable[[], datetime], Depends(get_clock)],
+) -> PreferenceMemoryClearOut:
+    return clear_usual_preference(db, user, now=clock())
+
+
+@router.post("/api/profile/preferences/clear", response_model=PreferenceMemoryClearOut)
+def post_clear_preference_memory(
+    user: Annotated[AuthenticatedUser, Depends(get_current_user)],
+    db: Annotated[Session, Depends(get_db)],
+    clock: Annotated[Callable[[], datetime], Depends(get_clock)],
+) -> PreferenceMemoryClearOut:
+    return clear_usual_preference(db, user, now=clock())

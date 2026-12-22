@@ -28,6 +28,22 @@ interface OrderStatusEvent {
   eta_minutes: number;
 }
 
+interface UsualOrderSuggestion {
+  restaurant_id: string;
+  restaurant_name: string;
+  meal_window: string;
+  order_count: number;
+  same_window_count: number;
+  estimated_subtotal_paise: number;
+  reason: string;
+  items: Array<{
+    dish_id: string;
+    dish_name: string;
+    quantity: number;
+    unit_price_paise: number;
+  }>;
+}
+
 const ORDER_STAGES = [
   "PLACED",
   "ACCEPTED",
@@ -89,12 +105,47 @@ export function GenieChat() {
   const [hvAck, setHvAck] = useState(false);
 
   const [busy, setBusy] = useState(false);
+  const [usualSuggestion, setUsualSuggestion] = useState<UsualOrderSuggestion | null>(null);
   const [streamStatus, setStreamStatus] = useState<string | null>(null);
   const [lastPrompt, setLastPrompt] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const seenOrderStatusesRef = useRef<Set<string>>(new Set());
   const lastOrderEventIdRef = useRef<string | null>(null);
+
+  const refreshUsualPreference = useCallback(async (bearerToken: string | null) => {
+    const headers: Record<string, string> = {};
+    if (bearerToken) {
+      headers.Authorization = `Bearer ${bearerToken}`;
+    }
+    const res = await fetch(`${API_BASE}/api/profile/preferences`, {
+      headers,
+      credentials: "include",
+    });
+    if (res.ok) {
+      const data: { has_usual?: boolean; suggestion?: UsualOrderSuggestion | null } =
+        await res.json();
+      setUsualSuggestion(data.has_usual && data.suggestion ? data.suggestion : null);
+    }
+  }, []);
+
+  const handleClearUsual = async () => {
+    setError(null);
+    const headers: Record<string, string> = {};
+    if (token) {
+      headers.Authorization = `Bearer ${token}`;
+    } else if (csrfToken) {
+      headers["X-CSRF-Token"] = csrfToken;
+    }
+    const res = await fetch(`${API_BASE}/api/profile/preferences`, {
+      method: "DELETE",
+      headers,
+      credentials: "include",
+    });
+    if (res.ok) {
+      setUsualSuggestion(null);
+    }
+  };
 
   const restoreSessionHistory = useCallback(
     async (savedSid: string, bearerToken: string | null) => {
@@ -308,6 +359,7 @@ export function GenieChat() {
           setAllergensText(data.user.allergens.join(", "));
           setBudget(Math.max(50, Math.round(data.user.default_budget_paise / 100)));
           await refreshCart(null);
+          await refreshUsualPreference(null);
           if (savedSid) {
             await restoreSessionHistory(savedSid, null);
           }
@@ -339,6 +391,7 @@ export function GenieChat() {
       if (active && savedDemoToken) {
         setToken(savedDemoToken);
         await refreshCart(savedDemoToken);
+        await refreshUsualPreference(savedDemoToken);
         if (savedSid) {
           await restoreSessionHistory(savedSid, savedDemoToken);
         }
@@ -368,7 +421,7 @@ export function GenieChat() {
     return () => {
       active = false;
     };
-  }, [refreshCart, restoreSessionHistory]);
+  }, [refreshCart, refreshUsualPreference, restoreSessionHistory]);
 
   const resetChatView = () => {
     setSessionId(null);
@@ -934,6 +987,50 @@ export function GenieChat() {
         >
           {error}
         </div>
+      )}
+
+      {usualSuggestion && (
+        <section
+          aria-label="Your usual suggestion"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-indigo-200 bg-indigo-50 px-4 py-3 text-sm dark:border-indigo-900 dark:bg-indigo-950/30"
+        >
+          <div>
+            <p className="font-semibold text-indigo-950 dark:text-indigo-100">
+              Your usual ({usualSuggestion.meal_window}):{" "}
+              {usualSuggestion.items.map((it) => `${it.quantity}× ${it.dish_name}`).join(", ")} from{" "}
+              {usualSuggestion.restaurant_name}
+            </p>
+            <p className="text-xs text-indigo-800 dark:text-indigo-300">
+              {usualSuggestion.reason} · Est. {formatInr(usualSuggestion.estimated_subtotal_paise)} ·
+              Previewed safely before ordering
+            </p>
+          </div>
+          <div className="flex gap-2">
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => {
+                const desc = usualSuggestion.items
+                  .map((it) => `${it.quantity} ${it.dish_name}`)
+                  .join(" and ");
+                void sendMessage(
+                  `Prepare my usual: ${desc} from ${usualSuggestion.restaurant_name} and preview`,
+                );
+              }}
+              className="rounded-md bg-indigo-700 px-3 py-1.5 text-xs font-medium text-white hover:bg-indigo-600 disabled:opacity-50"
+            >
+              Preview usual
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void handleClearUsual()}
+              className="rounded-md border border-indigo-300 px-3 py-1.5 text-xs font-medium text-indigo-900 hover:bg-indigo-100 dark:border-indigo-700 dark:text-indigo-200"
+            >
+              Clear
+            </button>
+          </div>
+        </section>
       )}
 
       <div className="grid gap-6 lg:grid-cols-3">

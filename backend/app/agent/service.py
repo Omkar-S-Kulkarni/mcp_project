@@ -70,12 +70,15 @@ def _thread_id(user_id: str, session_id: str) -> str:
     return f"{user_id}:{session_id}"
 
 
-def _format_user_context(user: AuthenticatedUser) -> str:
+def _format_user_context(user: AuthenticatedUser, *, usual_hint: str | None = None) -> str:
     allergens = ", ".join(user.allergens) if user.allergens else "none"
-    return (
+    base = (
         f"city={user.city}; diet={user.diet}; allergens={allergens}; "
         f"default_budget_rupees={user.default_budget_paise // 100}"
     )
+    if usual_hint:
+        return f"{base}; usual_preference={usual_hint}"
+    return base
 
 
 async def _load_mcp_tools(bearer_token: str) -> list[Any]:
@@ -169,6 +172,7 @@ async def run_chat_turn(
     message: str,
     session_id: str | None = None,
     checkpointer: BaseCheckpointSaver[Any] | None = None,
+    usual_hint: str | None = None,
 ) -> ChatResponse:
     settings = get_settings()
     sid = session_id.strip() if session_id and session_id.strip() else str(uuid4())
@@ -234,7 +238,7 @@ async def run_chat_turn(
             result = await graph.ainvoke(
                 {
                     "messages": [HumanMessage(content=message)],
-                    "user_context": _format_user_context(user),
+                    "user_context": _format_user_context(user, usual_hint=usual_hint),
                     "tool_trace": [],
                     "placed_order": None,
                     "agent_steps": 0,
@@ -246,7 +250,7 @@ async def run_chat_turn(
         result = await graph.ainvoke(
             {
                 "messages": [HumanMessage(content=message)],
-                "user_context": _format_user_context(user),
+                "user_context": _format_user_context(user, usual_hint=usual_hint),
                 "tool_trace": [],
                 "placed_order": None,
                 "agent_steps": 0,
@@ -312,6 +316,7 @@ async def stream_chat_turn(
     message: str,
     session_id: str | None = None,
     checkpointer: BaseCheckpointSaver[Any] | None = None,
+    usual_hint: str | None = None,
 ) -> AsyncIterator[tuple[str, dict[str, Any]]]:
     """Stream Genie execution progress, sanitized tool trace, reply tokens, and final state."""
     settings = get_settings()
@@ -388,7 +393,7 @@ async def stream_chat_turn(
 
         initial_state = {
             "messages": [HumanMessage(content=message)],
-            "user_context": _format_user_context(user),
+            "user_context": _format_user_context(user, usual_hint=usual_hint),
             "tool_trace": [],
             "placed_order": None,
             "agent_steps": 0,

@@ -44,6 +44,7 @@ erDiagram
         string diet
         json allergens
         int default_budget_paise
+        datetime preference_cleared_at
         datetime updated_at
     }
     tokens {
@@ -181,7 +182,7 @@ erDiagram
 | Table | Columns | Foreign Keys (`ON DELETE`) | Check & Unique Constraints | Indexes |
 | --- | ---: | --- | --- | --- |
 | `users` | 6 | - | - | `ix_users_email` |
-| `profiles` | 11 | `user_id` -> `users.id` (CASCADE) | `ck_profiles_non_negative_budget`, `ck_profiles_valid_diet`, `uq_profiles_user_id` | `ix_profiles_city` |
+| `profiles` | 12 | `user_id` -> `users.id` (CASCADE) | `ck_profiles_non_negative_budget`, `ck_profiles_valid_diet`, `uq_profiles_user_id` | `ix_profiles_city` |
 | `tokens` | 7 | `user_id` -> `users.id` (CASCADE) | - | `ix_tokens_token_hash`, `ix_tokens_user_id` |
 | `restaurants` | 11 | - | `ck_restaurants_price_band_range`, `ck_restaurants_rating_range` | `ix_restaurants_city`, `ix_restaurants_city_cuisine_open`, `ix_restaurants_city_rating`, `ix_restaurants_cuisine`, `ix_restaurants_is_open`, `ix_restaurants_name`, `ix_restaurants_rating` |
 | `dishes` | 10 | `restaurant_id` -> `restaurants.id` (CASCADE) | `ck_dishes_positive_prep`, `ck_dishes_positive_price`, `ck_dishes_rating_range`, `ck_dishes_spice_range`, `ck_dishes_valid_veg_type` | `ix_dishes_jain_friendly`, `ix_dishes_name`, `ix_dishes_price_paise`, `ix_dishes_restaurant_diet_price`, `ix_dishes_restaurant_id`, `ix_dishes_veg_type` |

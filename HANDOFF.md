@@ -3,9 +3,9 @@
 **Agent: read after GUIDE.md. Update at the end of every prompt. Keep it under 150 lines; summarise old entries.**
 
 ## Now
-- Last completed prompt: P32 (Live tracking — authenticated `GET /orders/{order_id}/events` SSE with `Last-Event-ID` resume, 5-stage live tracker + chat status push + duplicate-free reconnect in `GenieChat.tsx`; 329 tests green)
+- Last completed prompt: P33 (Preference memory — time-aware `"your usual"` from `>=2` past orders via `GET/DELETE /api/profile/preferences`, safety & IST hours re-check, never auto-order, Genie context + UI banner with Preview/Clear; 330 tests green)
 - Next prompt: Run 2 & Run 3 of `uv run python -m evals.run` once OpenRouter daily quota resets (or add `GROQ_API_KEY` + `GROQ_MODEL` in `.env`), user GUI order in 2 real clients (`README.md`), & public deploy (`docs/deploy.md`)
-- App state: `backend/app/api/orders.py` (`/orders/{order_id}/events`), `web/src/components/GenieChat.tsx`, `backend/tests/test_live_tracking.py`, plus all P01–P31 features.
+- App state: `backend/app/core/preferences.py`, `backend/app/services/preferences.py`, `backend/app/api/profile.py`, `backend/app/db/migrations/versions/4a8c91d2e3f0_add_profile_preference_cleared_at.py`, `web/src/components/GenieChat.tsx`, plus all P01–P32 features.
 - Working on: -
 
 ## Run it
@@ -16,7 +16,7 @@
 - Remote MCP contract suite: `uv run python -m backend.app.mcp.contract --base-url <API_BASE_URL>`
 - Run Web UI: `cd web && npm run dev` (`http://localhost:3000`, `/chat`, `/profile`)
 - Lint / format / typecheck: `uv run ruff check .`, `uv run ruff format --check .`, `uv run pyright`, `cd web && npm run lint && npx tsc --noEmit && npm run build`
-- Tests: `uv run pytest -v` (329 passed)
+- Tests: `uv run pytest -v` (330 passed)
 - Model benchmark (P20): `uv run python -m backend.app.agent.benchmark` (`docs/model_benchmark.md`)
 - Dataset report (P01): `uv run python -m backend.app.services.dataset_report`
 
@@ -39,7 +39,7 @@ DATABASE_URL, PORT, OPENROUTER_API_KEY, OPENROUTER_MODEL, OPENROUTER_BASE_URL, G
 | M6 | done (26 live + replay) | `uv run python -m evals.run`: `26/26 (100.0%)`, `violations=0`, `avg_tools=1.5`, `p50=8757.1ms`, `tokens=246545`, `list=$0.047777`; `replay` reproduces exact scores (`docs/eval_report.md`) |
 | G1 | done (local) | `POST /chat/stream` SSE progress/tool/token/done, collapsible MCP tool trace with safety blocks, Stop/Retry, reload history restore |
 | G2 | done (local) | Authenticated `GET /orders/{order_id}/events` SSE with `Last-Event-ID` resume; `GenieChat.tsx` 5-stage tracker + chat status push without duplicates |
-| G3 | not started | Mapped in `docs/requirements.md` |
+| G3 | done (local) | Time-aware `GET/DELETE /api/profile/preferences` (`>=2` orders), safety & IST hours re-check, never auto-order, Genie UI banner |
 | Bonus | not started | Mapped in `docs/requirements.md` |
 
 ## Dataset facts (filled in P01)
@@ -88,6 +88,7 @@ Location: `data/twiggy_genie_v1/`. 120 restaurants (`R001`–`R120`, 20/city, 8 
 | P27 | `normalize_unicode_text` (`NFKC` + zero-width strip across `safety.py`/`constraints.py`/`confirmation_gate.py`), Hinglish cancel/edit rules, `evals/redteam.py` (46 attacks) | Blocks all 46 red-team attacks (`uv run python -m evals.redteam`) + Unicode/Hinglish regressions (`test_redteam.py`) |
 | P31 | `stream_chat_turn` + `POST /chat/stream` SSE (`status`/`tool`/`token`/`done`/`error`), `redact_secrets`, `GenieChat.tsx` Stop/Retry + `<details>` trace + reload restore | Immediate slow-request progress, safety-block highlighting, zero leaked secrets, reload restores messages & trace |
 | P32 | `GET /orders/{order_id}/events` SSE (`id: <status>`, `Last-Event-ID` cursor), `GenieChat.tsx` 5-stage tracker + `seenOrderStatusesRef` dedup + reload resume | All 5 states stream live into chat, reconnect resumes without duplicates, owner-isolated (`401`/`404`) |
+| P33 | `core/preferences.py` + `services/preferences.py` + `4a8c91d2e3f0` (`preference_cleared_at`), `GET/DELETE /api/profile/preferences`, Genie context + UI banner | Suggests after 2 orders (IST meal-window aware), re-checks safety & open hours, unsafe usual disappears after allergy update, clearable, never auto-orders |
 
 ## Known issues and open questions
 - **Action needed from user**: create public GitHub repo + Neon + Render + Vercel (`docs/deploy.md`) for live public URL check (P07).
@@ -100,7 +101,8 @@ Location: `data/twiggy_genie_v1/`. 120 restaurants (`R001`–`R120`, 20/city, 8 
 | 2026-12-22 | `nvidia/nemotron-3.5-lightning:free` | 26/40 (live) | 26/26 (100.0%) | 0 | 1.5 | 8757.1 ms | Halted at case 27 on OpenRouter daily limit (`429`); `tokens=246545`, `list=$0.047777`; `replay` 26/26 identical (`p50=617.0 ms`) |
 
 ## Session log (newest first)
-- P32 | partial (local SSE + UI verified; deployed site check awaiting user Render/Vercel deploy) | `GET /orders/{order_id}/events` SSE + `Last-Event-ID` resume, 5-stage tracker + chat status push + dedup in `GenieChat.tsx`, 329 tests green, web build green | Public deploy | pending commit
+- P33 | done | Time-aware `"your usual"` (`core/preferences.py`, `services/preferences.py`, migration `4a8c91d2e3f0`), `GET/DELETE /api/profile/preferences`, safety/hours re-check, Genie context + UI Preview/Clear banner; 330 tests green, web build green | - | pending commit
+- P32 | partial (local SSE + UI verified; deployed site check awaiting user Render/Vercel deploy) | `GET /orders/{order_id}/events` SSE + `Last-Event-ID` resume, 5-stage tracker + chat status push + dedup in `GenieChat.tsx`, 329 tests green, web build green | Public deploy | 7e446f4
 - P31 | done | `POST /chat/stream` SSE + `stream_chat_turn`, collapsible MCP tool trace (args, summary, latency, safety blocks), Stop & Retry, secret redaction, reload history restore; 327 tests green, web build green | - | e57f3d9
 - P30 | partial (Run 1 live + Replay 1 traced in `README.md`; Runs 2–3 blocked by OpenRouter `429 free-models-per-day`) | `evals/aggregate.py` variance tool, `docs/eval_report_run1.json`, `README.md` Eval Results + `test_eval_traceability.py`, 325 tests green | OpenRouter quota reset / `GROQ_API_KEY` for Runs 2–3 | 43fd759
 - P29 | done | Grouped P28 gaps (`docs/p29_failures.md`), updated `SYSTEM_PROMPT` + `tools_node` continuation & allergen-alternative search, tightened `confirm_before_order` DB scoring, 323 tests green, 0 safety violations | - | acd2e5a

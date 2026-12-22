@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import asyncio
 import json
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
+from datetime import datetime
 from typing import Annotated, Any
 from uuid import uuid4
 
@@ -15,6 +16,7 @@ from sqlalchemy.orm import Session
 
 from backend.app.agent.service import confirm_chat_order, run_chat_turn, stream_chat_turn
 from backend.app.api.auth import SESSION_COOKIE_NAME, get_current_user
+from backend.app.api.clock import get_clock
 from backend.app.db.checkpointer import SqlAlchemyCheckpointSaver
 from backend.app.db.session import get_db, get_session_factory
 from backend.app.schemas.chat import ChatRequest, ChatResponse, ConfirmOrderRequest
@@ -26,6 +28,7 @@ from backend.app.services.chat_history import (
     list_user_chat_sessions,
     update_chat_session_constraints,
 )
+from backend.app.services.preferences import get_usual_preference
 
 router = APIRouter(tags=["chat"])
 _bearer_scheme = HTTPBearer(auto_error=False)
@@ -44,6 +47,20 @@ def _extract_mcp_token(
     return request.cookies.get(SESSION_COOKIE_NAME) or ""
 
 
+def _build_usual_hint(db: Session, user: AuthenticatedUser, now: datetime) -> str | None:
+    pref = get_usual_preference(db, user, now=now)
+    if not pref.has_usual or pref.suggestion is None:
+        return None
+    s = pref.suggestion
+    items_desc = ", ".join(
+        f"{it.quantity}x {it.dish_name} (dish_id={it.dish_id})" for it in s.items
+    )
+    return (
+        f"{s.restaurant_name} (restaurant_id={s.restaurant_id}) [{s.meal_window}]: "
+        f"{items_desc} — never auto-order; only add_to_cart + preview_order if user asks"
+    )
+
+
 @router.post("/chat", response_model=ChatResponse)
 async def chat_endpoint(
     body: ChatRequest,
@@ -51,11 +68,13 @@ async def chat_endpoint(
     user: Annotated[AuthenticatedUser, Depends(get_current_user)],
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer_scheme)],
     db: Annotated[Session, Depends(get_db)],
+    clock: Annotated[Callable[[], datetime], Depends(get_clock)],
 ) -> ChatResponse:
     token = _extract_mcp_token(request, credentials)
     sid = body.session_id.strip() if body.session_id and body.session_id.strip() else str(uuid4())
     ensure_chat_session(db, user, session_id=sid, title_hint=body.message)
     append_chat_message(db, session_id=sid, role="user", content=body.message)
+    usual_hint = _build_usual_hint(db, user, clock())
 
     resp = await run_chat_turn(
         user=user,
@@ -63,6 +82,7 @@ async def chat_endpoint(
         message=body.message,
         session_id=sid,
         checkpointer=_get_checkpointer(),
+        usual_hint=usual_hint,
     )
     append_chat_message(
         db,
@@ -87,11 +107,13 @@ async def chat_stream_endpoint(
     user: Annotated[AuthenticatedUser, Depends(get_current_user)],
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer_scheme)],
     db: Annotated[Session, Depends(get_db)],
+    clock: Annotated[Callable[[], datetime], Depends(get_clock)],
 ) -> StreamingResponse:
     token = _extract_mcp_token(request, credentials)
     sid = body.session_id.strip() if body.session_id and body.session_id.strip() else str(uuid4())
     ensure_chat_session(db, user, session_id=sid, title_hint=body.message)
     append_chat_message(db, session_id=sid, role="user", content=body.message)
+    usual_hint = _build_usual_hint(db, user, clock())
     db.commit()
 
     async def event_generator() -> AsyncIterator[str]:
@@ -102,6 +124,7 @@ async def chat_stream_endpoint(
                 message=body.message,
                 session_id=sid,
                 checkpointer=_get_checkpointer(),
+                usual_hint=usual_hint,
             ):
                 if await request.is_disconnected():
                     break

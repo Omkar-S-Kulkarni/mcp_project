@@ -94,3 +94,34 @@ class McpClientConfigsOut(BaseModel):
     claude_desktop_json: str
     inspector_command: str
     curl_command: str
+
+
+class UsualOrderItemOut(BaseModel):
+    dish_id: str
+    dish_name: str
+    quantity: int
+    unit_price_paise: int
+
+
+class UsualOrderOut(BaseModel):
+    restaurant_id: str
+    restaurant_name: str
+    meal_window: str
+    order_count: int
+    same_window_count: int
+    last_ordered_at: datetime
+    estimated_subtotal_paise: int
+    items: list[UsualOrderItemOut]
+    reason: str
+
+
+class PreferenceMemoryOut(BaseModel):
+    has_usual: bool
+    meal_window: str
+    cleared_at: datetime | None = None
+    suggestion: UsualOrderOut | None = None
+
+
+class PreferenceMemoryClearOut(BaseModel):
+    cleared: bool
+    cleared_at: datetime

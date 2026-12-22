@@ -79,6 +79,9 @@ class Profile(Base):
     diet: Mapped[str] = mapped_column(String(20), default="veg", nullable=False)
     allergens: Mapped[list[str]] = mapped_column(JSON_TYPE, default=list, nullable=False)
     default_budget_paise: Mapped[int] = mapped_column(Integer, default=50_000, nullable=False)
+    preference_cleared_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, onupdate=utcnow
     )
