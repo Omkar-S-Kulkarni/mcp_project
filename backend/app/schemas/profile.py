@@ -125,3 +125,25 @@ class PreferenceMemoryOut(BaseModel):
 class PreferenceMemoryClearOut(BaseModel):
     cleared: bool
     cleared_at: datetime
+
+
+class ContextualSuggestionItemOut(BaseModel):
+    dish_id: str
+    dish_name: str
+    restaurant_id: str
+    restaurant_name: str
+    cuisine: str
+    price_paise: int
+    eta_minutes: int
+    rating: float
+    reason: str
+
+
+class ContextualSuggestionsOut(BaseModel):
+    meal_window: str
+    weather_condition: str
+    weather_source: str
+    temperature_c: float | None = None
+    weather_summary: str
+    city: str
+    suggestions: list[ContextualSuggestionItemOut]

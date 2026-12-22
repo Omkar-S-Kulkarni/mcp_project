@@ -72,6 +72,8 @@ def live_mcp_server(
     monkeypatch.setenv("DATABASE_URL", db_url)
     monkeypatch.setenv("OPENROUTER_API_KEY", "")
     monkeypatch.setenv("OPENROUTER_MODEL", "")
+    monkeypatch.setenv("GROQ_API_KEY", "")
+    monkeypatch.setenv("GROQ_MODEL", "")
     get_settings.cache_clear()
     get_engine.cache_clear()
     set_mcp_clock(lambda: _OPEN_TIME)

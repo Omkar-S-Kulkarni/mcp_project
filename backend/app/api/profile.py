@@ -13,6 +13,7 @@ from backend.app.api.auth import get_current_user
 from backend.app.api.clock import get_clock
 from backend.app.db.session import get_db
 from backend.app.schemas.profile import (
+    ContextualSuggestionsOut,
     McpClientConfigsOut,
     McpTokenCreateRequest,
     McpTokenCreateResponse,
@@ -33,6 +34,7 @@ from backend.app.services.profile import (
     revoke_mcp_token,
     update_profile,
 )
+from backend.app.services.weather import get_contextual_suggestions
 
 router = APIRouter(tags=["profile", "tokens"])
 
@@ -142,3 +144,12 @@ def post_clear_preference_memory(
     clock: Annotated[Callable[[], datetime], Depends(get_clock)],
 ) -> PreferenceMemoryClearOut:
     return clear_usual_preference(db, user, now=clock())
+
+
+@router.get("/api/suggestions", response_model=ContextualSuggestionsOut)
+def read_contextual_suggestions(
+    user: Annotated[AuthenticatedUser, Depends(get_current_user)],
+    db: Annotated[Session, Depends(get_db)],
+    clock: Annotated[Callable[[], datetime], Depends(get_clock)],
+) -> ContextualSuggestionsOut:
+    return get_contextual_suggestions(db, user, now=clock())

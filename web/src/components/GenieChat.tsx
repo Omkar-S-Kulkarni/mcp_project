@@ -44,6 +44,23 @@ interface UsualOrderSuggestion {
   }>;
 }
 
+interface ContextualSuggestionsData {
+  meal_window: string;
+  weather_condition: string;
+  weather_source: string;
+  weather_summary: string;
+  city: string;
+  suggestions: Array<{
+    dish_id: string;
+    dish_name: string;
+    restaurant_id: string;
+    restaurant_name: string;
+    price_paise: number;
+    eta_minutes: number;
+    reason: string;
+  }>;
+}
+
 const ORDER_STAGES = [
   "PLACED",
   "ACCEPTED",
@@ -137,6 +154,8 @@ export function GenieChat() {
 
   const [busy, setBusy] = useState(false);
   const [usualSuggestion, setUsualSuggestion] = useState<UsualOrderSuggestion | null>(null);
+  const [contextualSuggestions, setContextualSuggestions] =
+    useState<ContextualSuggestionsData | null>(null);
   const [streamStatus, setStreamStatus] = useState<string | null>(null);
   const [lastPrompt, setLastPrompt] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -157,6 +176,21 @@ export function GenieChat() {
       const data: { has_usual?: boolean; suggestion?: UsualOrderSuggestion | null } =
         await res.json();
       setUsualSuggestion(data.has_usual && data.suggestion ? data.suggestion : null);
+    }
+  }, []);
+
+  const refreshContextualSuggestions = useCallback(async (bearerToken: string | null) => {
+    const headers: Record<string, string> = {};
+    if (bearerToken) {
+      headers.Authorization = `Bearer ${bearerToken}`;
+    }
+    const res = await fetch(`${API_BASE}/api/suggestions`, {
+      headers,
+      credentials: "include",
+    });
+    if (res.ok) {
+      const data = (await res.json()) as ContextualSuggestionsData;
+      setContextualSuggestions(data);
     }
   }, []);
 
@@ -391,6 +425,7 @@ export function GenieChat() {
           setBudget(Math.max(50, Math.round(data.user.default_budget_paise / 100)));
           await refreshCart(null);
           await refreshUsualPreference(null);
+          await refreshContextualSuggestions(null);
           if (savedSid) {
             await restoreSessionHistory(savedSid, null);
           }
@@ -423,6 +458,7 @@ export function GenieChat() {
         setToken(savedDemoToken);
         await refreshCart(savedDemoToken);
         await refreshUsualPreference(savedDemoToken);
+        await refreshContextualSuggestions(savedDemoToken);
         if (savedSid) {
           await restoreSessionHistory(savedSid, savedDemoToken);
         }
@@ -452,7 +488,7 @@ export function GenieChat() {
     return () => {
       active = false;
     };
-  }, [refreshCart, refreshUsualPreference, restoreSessionHistory]);
+  }, [refreshCart, refreshContextualSuggestions, refreshUsualPreference, restoreSessionHistory]);
 
   const resetChatView = () => {
     setSessionId(null);
@@ -629,6 +665,7 @@ export function GenieChat() {
       if (typeof window !== "undefined") {
         window.sessionStorage.setItem(DEMO_TOKEN_STORAGE_KEY, data.token);
       }
+      await refreshContextualSuggestions(data.token);
     } catch (err) {
       setError((err as Error).message);
     } finally {
@@ -1118,6 +1155,35 @@ export function GenieChat() {
             >
               Clear
             </button>
+          </div>
+        </section>
+      )}
+
+      {contextualSuggestions && contextualSuggestions.suggestions.length > 0 && (
+        <section
+          aria-label="Time and weather suggestions"
+          className="rounded-xl border border-stone-200 bg-white/90 px-4 py-3 text-xs shadow-sm dark:border-stone-800 dark:bg-stone-900/90"
+        >
+          <p className="font-semibold text-stone-800 dark:text-stone-200">
+            Suggested for {contextualSuggestions.meal_window} in {contextualSuggestions.city} (
+            {contextualSuggestions.weather_summary})
+          </p>
+          <div className="mt-2 flex flex-wrap gap-2">
+            {contextualSuggestions.suggestions.slice(0, 4).map((item) => (
+              <button
+                key={item.dish_id}
+                type="button"
+                disabled={busy}
+                onClick={() =>
+                  void sendMessage(
+                    `Prepare 1 ${item.dish_name} from ${item.restaurant_name} and preview`,
+                  )
+                }
+                className="rounded-full border border-stone-300 bg-stone-50 px-3 py-1.5 text-xs font-medium text-stone-800 hover:border-orange-400 hover:bg-orange-50 disabled:opacity-50 dark:border-stone-700 dark:bg-stone-800 dark:text-stone-200"
+              >
+                {item.dish_name} · {formatInr(item.price_paise)} · {item.eta_minutes}m
+              </button>
+            ))}
           </div>
         </section>
       )}
