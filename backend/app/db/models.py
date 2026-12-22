@@ -379,3 +379,58 @@ class LangGraphCheckpointWrite(Base):
     value_type: Mapped[str] = mapped_column(String(64), nullable=False)
     value_blob: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
     task_path: Mapped[str] = mapped_column(String(256), default="", nullable=False)
+
+
+class GroupOrder(Base):
+    __tablename__ = "group_orders"
+    __table_args__ = (
+        CheckConstraint("status IN ('OPEN', 'PLACED', 'REVOKED')", name="valid_group_status"),
+        Index("ix_group_orders_host_created", "host_user_id", "created_at"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    host_user_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    token_hash: Mapped[str] = mapped_column(String(128), unique=True, index=True, nullable=False)
+    restaurant_id: Mapped[str | None] = mapped_column(
+        String(16), ForeignKey("restaurants.id", ondelete="SET NULL"), index=True, nullable=True
+    )
+    status: Mapped[str] = mapped_column(String(16), default="OPEN", nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    order_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("orders.id", ondelete="SET NULL"), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    items: Mapped[list[GroupOrderItem]] = relationship(
+        back_populates="group_order", cascade="all, delete-orphan"
+    )
+
+
+class GroupOrderItem(Base):
+    __tablename__ = "group_order_items"
+    __table_args__ = (
+        CheckConstraint("participant_role IN ('host', 'guest')", name="valid_participant_role"),
+        CheckConstraint("quantity > 0", name="positive_group_quantity"),
+        CheckConstraint("unit_price_paise > 0", name="positive_group_unit_price"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    group_order_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("group_orders.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    participant_name: Mapped[str] = mapped_column(String(80), nullable=False)
+    participant_role: Mapped[str] = mapped_column(String(16), nullable=False)
+    diet_checked: Mapped[str] = mapped_column(String(20), nullable=False)
+    allergens_checked: Mapped[list[str]] = mapped_column(JSON_TYPE, default=list, nullable=False)
+    dish_id: Mapped[str] = mapped_column(
+        String(16), ForeignKey("dishes.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    dish_name: Mapped[str] = mapped_column(String(200), nullable=False)
+    quantity: Mapped[int] = mapped_column(Integer, nullable=False)
+    unit_price_paise: Mapped[int] = mapped_column(Integer, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    group_order: Mapped[GroupOrder] = relationship(back_populates="items")

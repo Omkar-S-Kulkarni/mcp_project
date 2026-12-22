@@ -18,6 +18,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from backend.app.api.auth import router as auth_router
 from backend.app.api.cart import router as cart_router
 from backend.app.api.chat import router as chat_router
+from backend.app.api.group_orders import router as group_orders_router
 from backend.app.api.menu import router as menu_router
 from backend.app.api.orders import router as orders_router
 from backend.app.api.profile import router as profile_router
@@ -354,6 +355,7 @@ def create_app() -> FastAPI:
     app.include_router(cart_router)
     app.include_router(orders_router)
     app.include_router(chat_router)
+    app.include_router(group_orders_router)
 
     async def _mcp_or_json_404(scope: Any, receive: Any, send: Any) -> None:
         if scope.get("type") == "http":

@@ -2,7 +2,7 @@
 
 > Generated directly from SQLAlchemy `Base.metadata` via `uv run python -m backend.app.db.schema_diagram`.
 
-Total tables: **15**
+Total tables: **17**
 
 ## Entity-Relationship Diagram
 
@@ -24,6 +24,11 @@ erDiagram
     orders ||--o{ order_events : "order_id"
     users ||--o{ chat_sessions : "user_id"
     chat_sessions ||--o{ messages : "session_id"
+    dishes ||--o{ group_order_items : "dish_id"
+    group_orders ||--o{ group_order_items : "group_order_id"
+    orders ||--o{ group_orders : "order_id"
+    restaurants ||--o{ group_orders : "restaurant_id"
+    users ||--o{ group_orders : "host_user_id"
 
     users {
         string id PK
@@ -153,6 +158,30 @@ erDiagram
         json tool_trace
         datetime created_at
     }
+    group_order_items {
+        string id PK
+        string group_order_id FK
+        string participant_name
+        string participant_role
+        string diet_checked
+        json allergens_checked
+        string dish_id FK
+        string dish_name
+        int quantity
+        int unit_price_paise
+        datetime created_at
+    }
+    group_orders {
+        string id PK
+        string host_user_id FK
+        string token_hash UK
+        string restaurant_id FK
+        string status
+        datetime expires_at
+        datetime revoked_at
+        string order_id FK
+        datetime created_at
+    }
     langgraph_checkpoint_writes {
         string thread_id PK
         string checkpoint_ns PK
@@ -194,5 +223,7 @@ erDiagram
 | `order_events` | 5 | `order_id` -> `orders.id` (CASCADE) | - | `ix_order_events_order_id`, `ix_order_events_order_occurred` |
 | `chat_sessions` | 6 | `user_id` -> `users.id` (CASCADE) | - | `ix_chat_sessions_user_id`, `ix_chat_sessions_user_updated` |
 | `messages` | 6 | `session_id` -> `chat_sessions.id` (CASCADE) | `ck_messages_valid_role` | `ix_messages_session_created`, `ix_messages_session_id` |
+| `group_order_items` | 11 | `dish_id` -> `dishes.id` (CASCADE), `group_order_id` -> `group_orders.id` (CASCADE) | `ck_group_order_items_positive_group_quantity`, `ck_group_order_items_positive_group_unit_price`, `ck_group_order_items_valid_participant_role` | `ix_group_order_items_dish_id`, `ix_group_order_items_group_order_id` |
+| `group_orders` | 9 | `host_user_id` -> `users.id` (CASCADE), `order_id` -> `orders.id` (SET NULL), `restaurant_id` -> `restaurants.id` (SET NULL) | `ck_group_orders_valid_group_status` | `ix_group_orders_host_created`, `ix_group_orders_host_user_id`, `ix_group_orders_restaurant_id`, `ix_group_orders_token_hash` |
 | `langgraph_checkpoint_writes` | 9 | - | - | - |
 | `langgraph_checkpoints` | 9 | - | - | `ix_lg_checkpoints_thread_ns` |

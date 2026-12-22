@@ -3,9 +3,9 @@
 **Agent: read after GUIDE.md. Update at the end of every prompt. Keep it under 150 lines; summarise old entries.**
 
 ## Now
-- Last completed prompt: P38 (Voice — Web Speech `SpeechRecognition` mic input into editable transcript + `speechSynthesis` TTS toggle + unsupported-browser fallback in `GenieChat.tsx`; spoken `yes` routes through the same confirmation gate with visible preview; 359 tests green)
+- Last completed prompt: P39 (Group order — `GroupOrder` + `GroupOrderItem` (`6c2f48a1b9d0`), expiring revocable HMAC-hashed link, unauthenticated guest add checked against guest's own diet & allergens, per-person split, host-only preview/place, `/group/[token]` UI; 361 tests green)
 - Next prompt: Run 2 & Run 3 of `uv run python -m evals.run`, user GUI order in 2 real clients (`README.md`), & public deploy (`docs/deploy.md`)
-- App state: `web/src/components/GenieChat.tsx` (voice input/output/fallback), `backend/tests/test_voice_gate.py`, plus all P01–P37 features.
+- App state: `backend/app/services/group_orders.py`, `backend/app/api/group_orders.py`, `backend/app/schemas/group_order.py`, `web/src/app/group/[token]/page.tsx`, `backend/tests/test_group_orders.py`, plus all P01–P38 features.
 - Working on: -
 
 ## Run it
@@ -16,7 +16,7 @@
 - Remote MCP contract suite: `uv run python -m backend.app.mcp.contract --base-url <API_BASE_URL>`
 - Run Web UI: `cd web && npm run dev` (`http://localhost:3000`, `/chat`, `/profile`)
 - Lint / format / typecheck: `uv run ruff check .`, `uv run ruff format --check .`, `uv run pyright`, `cd web && npm run lint && npx tsc --noEmit && npm run build`
-- Tests: `uv run pytest -v` (359 passed)
+- Tests: `uv run pytest -v` (361 passed)
 - Model benchmark (P20): `uv run python -m backend.app.agent.benchmark` (`docs/model_benchmark.md`)
 - Dataset report (P01): `uv run python -m backend.app.services.dataset_report`
 
@@ -94,6 +94,7 @@ Location: `data/twiggy_genie_v1/`. 120 restaurants (`R001`–`R120`, 20/city, 8 
 | P36 | `core/hinglish.py` (`is_hinglish`), Hinglish constraints (`peanut bilkul nahi`, `300 ke andar`, `kam teekha`, `aadhe ghante`), Hinglish yes/no/edit (`haan lekin do kar do` -> `edit`) | 22 Hinglish eval/safety/edit/reply tests pass; edits never treated as `yes`; Genie mirrors Hinglish style |
 | P37 | Keyless Open-Meteo client (`services/weather.py` + `600s` `TTLCache` + `fallback`), `core/weather_suggestions.py`, `GET /api/suggestions`, `GenieChat.tsx` chips | Works with weather service down (`weather_source="fallback"`), enforces diet/allergens & IST opening hours, 358 tests green |
 | P38 | Web Speech `SpeechRecognition` into editable transcript + `speechSynthesis` TTS toggle + `useSyncExternalStore` unsupported fallback in `GenieChat.tsx` | Spoken `yes` uses same confirmation gate with visible preview (`test_voice_gate.py`); web build + 359 tests green |
+| P39 | `GroupOrder`/`GroupOrderItem` (`6c2f48a1b9d0`), expiring revocable link, guest add with own diet/allergens, per-person split, host-only preview/place, `/group/[token]` | 2 browsers build 1 order, guest blocked from host data & place (`401`), revoke/expiry return `410`, 361 tests green |
 
 ## Known issues and open questions
 - **Action needed from user**: create public GitHub repo + Neon + Render + Vercel (`docs/deploy.md`) for live public URL check (P07).
@@ -106,7 +107,8 @@ Location: `data/twiggy_genie_v1/`. 120 restaurants (`R001`–`R120`, 20/city, 8 
 | 2026-12-22 | `nvidia/nemotron-3.5-lightning:free` | 26/40 (live) | 26/26 (100.0%) | 0 | 1.5 | 8757.1 ms | Halted at case 27 on OpenRouter daily limit (`429`); `tokens=246545`, `list=$0.047777`; `replay` 26/26 identical (`p50=617.0 ms`) |
 
 ## Session log (newest first)
-- P38 | partial (Web Speech UI + backend gate verified; live-site browser mic check awaiting public deploy) | Web Speech input into editable transcript, `speechSynthesis` toggle, unsupported-browser fallback, spoken `yes` confirmation gate test; 359 tests green, web build green | Public deploy | pending commit
+- P39 | done | Expiring revocable group order links (`6c2f48a1b9d0`), guest add under own diet/allergens (no account), per-person split, host-only preview/place, `/group/[token]` UI; 361 tests green, web build green | - | pending commit
+- P38 | partial (Web Speech UI + backend gate verified; live-site browser mic check awaiting public deploy) | Web Speech input into editable transcript, `speechSynthesis` toggle, unsupported-browser fallback, spoken `yes` confirmation gate test; 359 tests green, web build green | Public deploy | 08725a9
 - P37 | done | Keyless Open-Meteo weather client (`600s` `TTLCache` + fallback), `GET /api/suggestions` (safety & hours filtered), `GenieChat.tsx` chips; 358 tests green, web build green | - | c8f2574
 - P36 | done | Hinglish orders, safety (`peanut bilkul nahi`), yes/no/edit (`haan lekin do kar do` -> `edit`), and style-matched replies (`core/hinglish.py` + `SYSTEM_PROMPT`); 356 tests green | - | 022a396
 - P35 | done | Catalog & MCP tool `TTLCache`, hoisted `haversine_km`, deferred pagination serialization (`107.67ms -> 0.75ms`), `15s/30s` MCP timeouts, `429` quota message, `load_mcp_search.py`; 334 tests green | - | a5cf6ab
