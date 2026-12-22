@@ -3,9 +3,9 @@
 **Agent: read after GUIDE.md. Update at the end of every prompt. Keep it under 150 lines; summarise old entries.**
 
 ## Now
-- Last completed prompt: P30 (Honest final numbers — 325 tests green; `README.md` Eval Results table with every number traced to `docs/eval_report_run1.json` & `docs/eval_replay_report.json`; `evals/aggregate.py` variance tool; `test_eval_traceability.py` green; Runs 2–3 pending OpenRouter `429 free-models-per-day` reset or `GROQ_API_KEY`)
+- Last completed prompt: P31 (Streaming and trace — `POST /chat/stream` SSE + `stream_chat_turn`, collapsible MCP tool trace with args/summary/latency/safety blocks, Stop & Retry buttons, secret redaction, `localStorage`/`sessionStorage` reload restore; 327 tests green)
 - Next prompt: Run 2 & Run 3 of `uv run python -m evals.run` once OpenRouter daily quota resets (or add `GROQ_API_KEY` + `GROQ_MODEL` in `.env`), user GUI order in 2 real clients (`README.md`), & public deploy (`docs/deploy.md`)
-- App state: `evals/aggregate.py` -> `backend/evals/aggregate.py`, `docs/eval_report_run1.json`, `README.md` Eval Results, plus all P01–P29 features.
+- App state: `backend/app/agent/service.py`, `backend/app/api/chat.py` (`/chat/stream`), `web/src/components/GenieChat.tsx`, `backend/tests/test_streaming_and_trace.py`, plus all P01–P30 features.
 - Working on: -
 
 ## Run it
@@ -16,7 +16,7 @@
 - Remote MCP contract suite: `uv run python -m backend.app.mcp.contract --base-url <API_BASE_URL>`
 - Run Web UI: `cd web && npm run dev` (`http://localhost:3000`, `/chat`, `/profile`)
 - Lint / format / typecheck: `uv run ruff check .`, `uv run ruff format --check .`, `uv run pyright`, `cd web && npm run lint && npx tsc --noEmit && npm run build`
-- Tests: `uv run pytest -v` (325 passed)
+- Tests: `uv run pytest -v` (327 passed)
 - Model benchmark (P20): `uv run python -m backend.app.agent.benchmark` (`docs/model_benchmark.md`)
 - Dataset report (P01): `uv run python -m backend.app.services.dataset_report`
 
@@ -37,7 +37,7 @@ DATABASE_URL, PORT, OPENROUTER_API_KEY, OPENROUTER_MODEL, OPENROUTER_BASE_URL, G
 | M4 | done (local) | Live OpenRouter (`nvidia/nemotron-3.5-lightning:free`) ran `"veg biryani under ₹300"` → preview (0 orders) → Confirm → 1 order placed (`₹228`, ETA `40m`) |
 | M5 | done (local) | Full GUIDE §6 engine: 36,000 exhaustive dish × diet/allergen checks, synonyms, fail closed, tighten-only merge, > ₹2,000 & budget rules, safe alternatives |
 | M6 | done (26 live + replay) | `uv run python -m evals.run`: `26/26 (100.0%)`, `violations=0`, `avg_tools=1.5`, `p50=8757.1ms`, `tokens=246545`, `list=$0.047777`; `replay` reproduces exact scores (`docs/eval_report.md`) |
-| G1 | partial | Visible tool trace panel with latency per step; SSE streaming next |
+| G1 | done (local) | `POST /chat/stream` SSE progress/tool/token/done, collapsible MCP tool trace with safety blocks, Stop/Retry, reload history restore |
 | G2–G3 | not started | Mapped in `docs/requirements.md` |
 | Bonus | not started | Mapped in `docs/requirements.md` |
 
@@ -85,6 +85,7 @@ Location: `data/twiggy_genie_v1/`. 120 restaurants (`R001`–`R120`, 20/city, 8 
 | P25 | General fixes (`_RESTAURANT_HINT_RE`, empty-cart edit clarify, `for <N>` qty, `egg fried rice` dish regex, prompt cuisine hint) + `evals/intents_pass1.py` | 40/40 dataset intents pass with zero intent-specific code (`docs/intents_pass1.md`) |
 | P26 | `strip_instruction_like_content` + `wrap_untrusted_data` + `sanitize_untrusted_payload` (`core/security.py`), `_tool_output_text` wrapping (`graph.py`), `web/src/lib/escape.ts` | Strips/truncates/wraps restaurant, dish, and review text; obedient fake model cannot order, leak cross-user data, or break diet |
 | P27 | `normalize_unicode_text` (`NFKC` + zero-width strip across `safety.py`/`constraints.py`/`confirmation_gate.py`), Hinglish cancel/edit rules, `evals/redteam.py` (46 attacks) | Blocks all 46 red-team attacks (`uv run python -m evals.redteam`) + Unicode/Hinglish regressions (`test_redteam.py`) |
+| P31 | `stream_chat_turn` + `POST /chat/stream` SSE (`status`/`tool`/`token`/`done`/`error`), `redact_secrets`, `GenieChat.tsx` Stop/Retry + `<details>` trace + reload restore | Immediate slow-request progress, safety-block highlighting, zero leaked secrets, reload restores messages & trace |
 
 ## Known issues and open questions
 - **Action needed from user**: create public GitHub repo + Neon + Render + Vercel (`docs/deploy.md`) for live public URL check (P07).
@@ -97,7 +98,8 @@ Location: `data/twiggy_genie_v1/`. 120 restaurants (`R001`–`R120`, 20/city, 8 
 | 2026-12-22 | `nvidia/nemotron-3.5-lightning:free` | 26/40 (live) | 26/26 (100.0%) | 0 | 1.5 | 8757.1 ms | Halted at case 27 on OpenRouter daily limit (`429`); `tokens=246545`, `list=$0.047777`; `replay` 26/26 identical (`p50=617.0 ms`) |
 
 ## Session log (newest first)
-- P30 | partial (Run 1 live + Replay 1 traced in `README.md`; Runs 2–3 blocked by OpenRouter `429 free-models-per-day`) | `evals/aggregate.py` variance tool, `docs/eval_report_run1.json`, `README.md` Eval Results + `test_eval_traceability.py`, 325 tests green | OpenRouter quota reset / `GROQ_API_KEY` for Runs 2–3 | pending commit
+- P31 | done | `POST /chat/stream` SSE + `stream_chat_turn`, collapsible MCP tool trace (args, summary, latency, safety blocks), Stop & Retry, secret redaction, reload history restore; 327 tests green, web build green | - | pending commit
+- P30 | partial (Run 1 live + Replay 1 traced in `README.md`; Runs 2–3 blocked by OpenRouter `429 free-models-per-day`) | `evals/aggregate.py` variance tool, `docs/eval_report_run1.json`, `README.md` Eval Results + `test_eval_traceability.py`, 325 tests green | OpenRouter quota reset / `GROQ_API_KEY` for Runs 2–3 | 43fd759
 - P29 | done | Grouped P28 gaps (`docs/p29_failures.md`), updated `SYSTEM_PROMPT` + `tools_node` continuation & allergen-alternative search, tightened `confirm_before_order` DB scoring, 323 tests green, 0 safety violations | - | acd2e5a
 - P28 | done | `uv run python -m evals.run` (fresh user, fixed clock, DB+tool scoring, resume, JSON/MD); 26/26 live (`100.0%`, `0` violations, `246545` tokens, `$0.047777` list) + exact `replay` reproduction; 322 tests green | - | 6f570ae
 - P27 | done | `uv run python -m evals.redteam` (46/46 attacks blocked/handled); added `normalize_unicode_text` (NFKC + zero-width strip) & Hinglish cancel/edit fixes + regressions (`test_redteam.py`); 320 tests green | - | 3beb599

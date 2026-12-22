@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ServerStatusBanner } from "@/components/ServerStatusBanner";
 import { API_BASE, fetchWithColdStartRetry } from "@/lib/api";
 import type {
@@ -19,6 +19,9 @@ interface ChatMessage {
   content: string;
 }
 
+const SESSION_ID_STORAGE_KEY = "twiggy_genie_session_id";
+const DEMO_TOKEN_STORAGE_KEY = "twiggy_genie_demo_token";
+
 const EMPTY_CART: CartState = {
   restaurant_id: null,
   restaurant_name: null,
@@ -29,6 +32,16 @@ const EMPTY_CART: CartState = {
 
 function formatInr(paise: number): string {
   return `₹${(paise / 100).toFixed(paise % 100 === 0 ? 0 : 2)}`;
+}
+
+function isSafetyBlockedStep(step: ToolTraceEntry): boolean {
+  if (step.status === "blocked") return true;
+  const upper = step.summary.toUpperCase();
+  return (
+    upper.includes("ALLERGEN_BLOCKED") ||
+    upper.includes("DIET_BLOCKED") ||
+    upper.includes("HIGH_VALUE_CONFIRM_REQUIRED")
+  );
 }
 
 export function GenieChat() {
@@ -54,7 +67,46 @@ export function GenieChat() {
   const [hvAck, setHvAck] = useState(false);
 
   const [busy, setBusy] = useState(false);
+  const [streamStatus, setStreamStatus] = useState<string | null>(null);
+  const [lastPrompt, setLastPrompt] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
+
+  const restoreSessionHistory = useCallback(
+    async (savedSid: string, bearerToken: string | null) => {
+      const headers: Record<string, string> = {};
+      if (bearerToken) {
+        headers.Authorization = `Bearer ${bearerToken}`;
+      }
+      const res = await fetch(`${API_BASE}/chat/sessions/${encodeURIComponent(savedSid)}`, {
+        headers,
+        credentials: "include",
+      });
+      if (!res.ok) return;
+      const detail: {
+        id?: string;
+        messages?: Array<{ role: string; content: string; tool_trace?: ToolTraceEntry[] }>;
+      } = await res.json();
+      if (detail.id) {
+        setSessionId(detail.id);
+      }
+      if (Array.isArray(detail.messages)) {
+        const restoredMessages: ChatMessage[] = [];
+        const restoredTrace: ToolTraceEntry[] = [];
+        for (const msg of detail.messages) {
+          if (msg.role === "user" || msg.role === "assistant") {
+            restoredMessages.push({ role: msg.role, content: msg.content });
+          }
+          if (Array.isArray(msg.tool_trace)) {
+            restoredTrace.push(...msg.tool_trace);
+          }
+        }
+        setMessages(restoredMessages);
+        setToolTrace(restoredTrace);
+      }
+    },
+    [],
+  );
 
   const refreshCart = useCallback(
     async (bearerToken: string | null) => {
@@ -75,28 +127,52 @@ export function GenieChat() {
   );
 
   useEffect(() => {
+    if (sessionId && typeof window !== "undefined") {
+      window.localStorage.setItem(SESSION_ID_STORAGE_KEY, sessionId);
+    }
+  }, [sessionId]);
+
+  useEffect(() => {
     let active = true;
     (async () => {
+      const savedSid =
+        typeof window !== "undefined" ? window.localStorage.getItem(SESSION_ID_STORAGE_KEY) : null;
+      const savedDemoToken =
+        typeof window !== "undefined"
+          ? window.sessionStorage.getItem(DEMO_TOKEN_STORAGE_KEY)
+          : null;
       try {
         const res = await fetch(`${API_BASE}/api/auth/me`, { credentials: "include" });
-        if (!res.ok || !active) return;
-        const data: AuthSessionResponse = await res.json();
-        if (!active) return;
-        setAccountUser(data.user);
-        setCsrfToken(data.csrf_token);
-        setDiet(data.user.diet);
-        setCity(data.user.city);
-        setAllergensText(data.user.allergens.join(", "));
-        setBudget(Math.max(50, Math.round(data.user.default_budget_paise / 100)));
-        await refreshCart(null);
+        if (res.ok && active) {
+          const data: AuthSessionResponse = await res.json();
+          if (!active) return;
+          setAccountUser(data.user);
+          setCsrfToken(data.csrf_token);
+          setDiet(data.user.diet);
+          setCity(data.user.city);
+          setAllergensText(data.user.allergens.join(", "));
+          setBudget(Math.max(50, Math.round(data.user.default_budget_paise / 100)));
+          await refreshCart(null);
+          if (savedSid) {
+            await restoreSessionHistory(savedSid, null);
+          }
+          return;
+        }
       } catch {
         // Ignore silent unauthenticated check on initial mount.
+      }
+      if (active && savedDemoToken) {
+        setToken(savedDemoToken);
+        await refreshCart(savedDemoToken);
+        if (savedSid) {
+          await restoreSessionHistory(savedSid, savedDemoToken);
+        }
       }
     })();
     return () => {
       active = false;
     };
-  }, [refreshCart]);
+  }, [refreshCart, restoreSessionHistory]);
 
   const resetChatView = () => {
     setSessionId(null);
@@ -106,6 +182,11 @@ export function GenieChat() {
     setPlacedOrder(null);
     setCart(EMPTY_CART);
     setHvAck(false);
+    setStreamStatus(null);
+    setLastPrompt(null);
+    if (typeof window !== "undefined") {
+      window.localStorage.removeItem(SESSION_ID_STORAGE_KEY);
+    }
   };
 
   const handleAccountSubmit = async () => {
@@ -142,6 +223,9 @@ export function GenieChat() {
       }
       const data = body as AuthSessionResponse;
       setToken(null);
+      if (typeof window !== "undefined") {
+        window.sessionStorage.removeItem(DEMO_TOKEN_STORAGE_KEY);
+      }
       setAccountUser(data.user);
       setCsrfToken(data.csrf_token);
       setDiet(data.user.diet);
@@ -175,6 +259,9 @@ export function GenieChat() {
       setAccountUser(null);
       setCsrfToken(null);
       setToken(null);
+      if (typeof window !== "undefined") {
+        window.sessionStorage.removeItem(DEMO_TOKEN_STORAGE_KEY);
+      }
       resetChatView();
     } catch (err) {
       setError((err as Error).message);
@@ -205,6 +292,9 @@ export function GenieChat() {
     }
     const data: { token: string } = await res.json();
     setToken(data.token);
+    if (typeof window !== "undefined") {
+      window.sessionStorage.setItem(DEMO_TOKEN_STORAGE_KEY, data.token);
+    }
     setSessionId(null);
     await refreshCart(data.token);
     return data.token;
@@ -230,6 +320,9 @@ export function GenieChat() {
       setAccountUser(null);
       setToken(data.token);
       resetChatView();
+      if (typeof window !== "undefined") {
+        window.sessionStorage.setItem(DEMO_TOKEN_STORAGE_KEY, data.token);
+      }
     } catch (err) {
       setError((err as Error).message);
     } finally {
@@ -259,29 +352,154 @@ export function GenieChat() {
     return headers;
   };
 
-  const sendMessage = async (textOverride?: string) => {
+  const handleStop = () => {
+    if (abortRef.current) {
+      abortRef.current.abort();
+      abortRef.current = null;
+    }
+    setStreamStatus("Stopped.");
+    setBusy(false);
+  };
+
+  const sendMessage = async (textOverride?: string, opts?: { isRetry?: boolean }) => {
     const text = (textOverride ?? input).trim();
     if (!text || busy) return;
     setError(null);
     setBusy(true);
-    setInput("");
-    setMessages((prev) => [...prev, { role: "user", content: text }]);
+    setStreamStatus("Connecting to MCP tools…");
+    setLastPrompt(text);
+    if (!opts?.isRetry) {
+      setInput("");
+    }
+    setMessages((prev) => [
+      ...prev,
+      ...(opts?.isRetry ? [] : [{ role: "user" as const, content: text }]),
+      { role: "assistant" as const, content: "" },
+    ]);
+
+    const controller = new AbortController();
+    abortRef.current = controller;
+
+    const updateStreamingReply = (updater: (prevText: string) => string) => {
+      setMessages((prev) => {
+        if (prev.length === 0) return prev;
+        const copy = [...prev];
+        const last = copy[copy.length - 1];
+        if (last.role === "assistant") {
+          copy[copy.length - 1] = { ...last, content: updater(last.content) };
+        }
+        return copy;
+      });
+    };
+
     try {
       const activeToken = await ensureAuth();
-      const res = await fetch(`${API_BASE}/chat`, {
+      const res = await fetch(`${API_BASE}/chat/stream`, {
         method: "POST",
         headers: buildUnsafeHeaders(activeToken),
         credentials: "include",
         body: JSON.stringify({ message: text, session_id: sessionId }),
+        signal: controller.signal,
       });
-      const body = await res.json().catch(() => ({}));
-      if (!res.ok) {
+      if (!res.ok || !res.body) {
+        const body = await res.json().catch(() => ({}));
         throw new Error(body?.message ?? body?.detail?.message ?? `Chat failed (${res.status})`);
       }
-      applyChatResponse(body as ChatResponse);
+
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+      let currentEvent = "message";
+
+      const processBlock = (block: string) => {
+        const lines = block.split(/\r?\n/);
+        let evName = currentEvent;
+        const dataLines: string[] = [];
+        for (const line of lines) {
+          if (line.startsWith("event:")) {
+            evName = line.slice(6).trim();
+          } else if (line.startsWith("data:")) {
+            dataLines.push(line.slice(5).trim());
+          }
+        }
+        if (dataLines.length === 0) return;
+        const rawData = dataLines.join("\n");
+        let parsed: Record<string, unknown>;
+        try {
+          parsed = JSON.parse(rawData) as Record<string, unknown>;
+        } catch {
+          return;
+        }
+        if (evName === "status") {
+          if (typeof parsed.session_id === "string") {
+            setSessionId(parsed.session_id);
+          }
+          if (typeof parsed.message === "string") {
+            setStreamStatus(parsed.message);
+          }
+        } else if (evName === "tool") {
+          const entry = parsed as unknown as ToolTraceEntry;
+          setToolTrace((prev) => [...prev, entry]);
+        } else if (evName === "token") {
+          if (typeof parsed.delta === "string") {
+            const delta = parsed.delta;
+            updateStreamingReply((prevText) => prevText + delta);
+          }
+        } else if (evName === "done") {
+          const data = parsed as unknown as ChatResponse;
+          setSessionId(data.session_id);
+          updateStreamingReply(() => data.reply);
+          setToolTrace(data.tool_trace);
+          setCart(data.cart);
+          setPendingPreview(data.pending_preview);
+          setHvAck(false);
+          if (data.order) {
+            setPlacedOrder(data.order);
+          }
+          setStreamStatus(null);
+        } else if (evName === "error") {
+          const msg =
+            typeof parsed.message === "string" ? parsed.message : "Streaming request failed.";
+          throw new Error(msg);
+        }
+        currentEvent = "message";
+      };
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const parts = buffer.split(/\r?\n\r?\n/);
+        buffer = parts.pop() ?? "";
+        for (const part of parts) {
+          if (part.trim()) {
+            processBlock(part);
+          }
+        }
+      }
+      if (buffer.trim()) {
+        processBlock(buffer);
+      }
     } catch (err) {
-      setError((err as Error).message);
+      if ((err as Error).name === "AbortError") {
+        setStreamStatus("Stopped.");
+        updateStreamingReply((prevText) =>
+          prevText ? `${prevText}\n\n[Stopped by user]` : "[Stopped by user]",
+        );
+      } else {
+        setError((err as Error).message);
+        setStreamStatus(null);
+        setMessages((prev) => {
+          if (prev.length === 0) return prev;
+          const last = prev[prev.length - 1];
+          if (last.role === "assistant" && !last.content) {
+            return prev.slice(0, -1);
+          }
+          return prev;
+        });
+      }
     } finally {
+      abortRef.current = null;
       setBusy(false);
     }
   };
@@ -534,7 +752,11 @@ export function GenieChat() {
                 </div>
               ))
             )}
-            {busy && <p className="text-xs text-zinc-500">Working via MCP tools…</p>}
+            {busy && (
+              <p className="text-xs text-zinc-500" role="status" aria-live="polite">
+                {streamStatus ?? "Working via MCP tools…"}
+              </p>
+            )}
           </div>
 
           {pendingPreview && (
@@ -640,41 +862,84 @@ export function GenieChat() {
               aria-label="Message Genie"
               className="flex-1 rounded-md border border-zinc-300 bg-white px-3 py-2 text-sm dark:border-zinc-700 dark:bg-zinc-900"
             />
-            <button
-              type="submit"
-              disabled={busy || !input.trim()}
-              className="rounded-md bg-zinc-900 px-4 py-2 text-sm font-medium text-white hover:bg-zinc-700 disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-900"
-            >
-              Send
-            </button>
+            {busy ? (
+              <button
+                type="button"
+                onClick={handleStop}
+                className="rounded-md border border-red-400 bg-red-50 px-4 py-2 text-sm font-medium text-red-700 hover:bg-red-100 dark:border-red-700 dark:bg-red-950/40 dark:text-red-300"
+              >
+                Stop
+              </button>
+            ) : (
+              <button
+                type="submit"
+                disabled={!input.trim()}
+                className="rounded-md bg-zinc-900 px-4 py-2 text-sm font-medium text-white hover:bg-zinc-700 disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-900"
+              >
+                Send
+              </button>
+            )}
+            {!busy && lastPrompt && (error || streamStatus === "Stopped.") && (
+              <button
+                type="button"
+                onClick={() => void sendMessage(lastPrompt, { isRetry: true })}
+                className="rounded-md border border-zinc-300 px-3 py-2 text-sm font-medium hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800"
+              >
+                Retry
+              </button>
+            )}
           </form>
 
-          <section className="rounded-lg border border-zinc-200 p-4 dark:border-zinc-800">
-            <h2 className="text-sm font-semibold">Tool Calls (via MCP)</h2>
+          <details
+            className="rounded-lg border border-zinc-200 p-4 dark:border-zinc-800"
+            open={toolTrace.some(isSafetyBlockedStep)}
+          >
+            <summary className="flex cursor-pointer items-center justify-between text-sm font-semibold select-none">
+              <span>Tool Trace via MCP ({toolTrace.length})</span>
+              {toolTrace.some(isSafetyBlockedStep) && (
+                <span className="rounded bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-900 dark:bg-amber-950 dark:text-amber-200">
+                  Safety blocks: {toolTrace.filter(isSafetyBlockedStep).length}
+                </span>
+              )}
+            </summary>
             {toolTrace.length === 0 ? (
               <p className="mt-2 text-xs text-zinc-500">No tool calls yet.</p>
             ) : (
-              <ol className="mt-2 space-y-2 text-xs">
-                {toolTrace.map((step, i) => (
-                  <li
-                    key={i}
-                    className="rounded border border-zinc-200 bg-zinc-50 p-2 dark:border-zinc-800 dark:bg-zinc-900/60"
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-mono font-semibold">{step.name}</span>
-                      <span className="text-zinc-500">
-                        {step.status} · {step.duration_ms.toFixed(1)} ms
-                      </span>
-                    </div>
-                    <p className="mt-1 text-zinc-700 dark:text-zinc-300">{step.summary}</p>
-                    <p className="mt-0.5 truncate font-mono text-[11px] text-zinc-500">
-                      args: {JSON.stringify(step.args)}
-                    </p>
-                  </li>
-                ))}
+              <ol className="mt-3 space-y-2 text-xs">
+                {toolTrace.map((step, i) => {
+                  const blocked = isSafetyBlockedStep(step);
+                  return (
+                    <li
+                      key={i}
+                      className={`rounded border p-2 ${
+                        blocked
+                          ? "border-amber-400 bg-amber-50 dark:border-amber-700 dark:bg-amber-950/30"
+                          : "border-zinc-200 bg-zinc-50 dark:border-zinc-800 dark:bg-zinc-900/60"
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <span className="font-mono font-semibold">{step.name}</span>
+                          {blocked && (
+                            <span className="rounded bg-red-100 px-1.5 py-0.5 text-[10px] font-semibold text-red-800 dark:bg-red-950 dark:text-red-200">
+                              SAFETY BLOCK
+                            </span>
+                          )}
+                        </div>
+                        <span className="text-zinc-500">
+                          {step.status} · {step.duration_ms.toFixed(1)} ms
+                        </span>
+                      </div>
+                      <p className="mt-1 text-zinc-700 dark:text-zinc-300">{step.summary}</p>
+                      <p className="mt-0.5 truncate font-mono text-[11px] text-zinc-500">
+                        args: {JSON.stringify(step.args)}
+                      </p>
+                    </li>
+                  );
+                })}
               </ol>
             )}
-          </section>
+          </details>
         </div>
 
         <aside className="flex flex-col gap-4">
