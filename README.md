@@ -14,9 +14,20 @@ Food discovery and ordering platform built with **FastAPI**, **FastMCP** (`/mcp`
 
 ## Live Links & Documentation
 
-- **Web UI / API + MCP**: Deployable to Vercel + Render + Neon PostgreSQL via [`docs/deploy.md`](docs/deploy.md) (no live URL committed yet — configure `NEXT_PUBLIC_API_URL` and `DATABASE_URL` per the deploy guide).
-- **Architecture & Data Model**: [`ARCHITECTURE.md`](ARCHITECTURE.md) & [`docs/schema.md`](docs/schema.md)
+- **Web UI / API + MCP**: Backend live at `https://twiggy-genie-api-gt8p.onrender.com` (`/mcp` Streamable HTTP). Deployable to Vercel + Render + Neon PostgreSQL via [`docs/deploy.md`](docs/deploy.md).
+- **UI Pages**: `/` (Explore & Live Safety Flow), `/chat` (Two-pane Genie + Live Cart + Preview Receipt + 5-step Tracker), `/profile` (Diet/Allergens + MCP Tokens), `/group/[token]` (Shared Group Order), `/trust` (Safety & Eval Dashboard), `/judge` (6 Live Adversarial Scenarios).
+- **Design Plan & Architecture**: [`docs/ui_plan.md`](docs/ui_plan.md), [`ARCHITECTURE.md`](ARCHITECTURE.md), & [`docs/schema.md`](docs/schema.md)
 - **2-Minute Demo Script**: [`docs/demo_script.md`](docs/demo_script.md)
+
+### UI Previews (`ui-redesign`)
+
+| Desktop (`/`) | Mobile (`/`) | Genie Chat (`/chat`) |
+|---|---|---|
+| ![Home Desktop](docs/screenshots/ui-home-desktop.png) | ![Home Mobile](docs/screenshots/ui-home-mobile.png) | ![Chat Desktop](docs/screenshots/ui-chat-desktop.png) |
+
+| Chat Mobile (`/chat`) | Trust Dashboard (`/trust`) | Judge Sandbox (`/judge`) |
+|---|---|---|
+| ![Chat Mobile](docs/screenshots/ui-chat-mobile.png) | ![Trust Dashboard](docs/screenshots/ui-trust-desktop.png) | ![Judge Sandbox](docs/screenshots/ui-judge-desktop.png) |
 
 ---
 
