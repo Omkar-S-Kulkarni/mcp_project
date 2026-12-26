@@ -1,8 +1,8 @@
 "use client";
 
-import Link from "next/link";
+import { Check, Copy, KeyRound, ShieldCheck, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
-import { ServerStatusBanner } from "@/components/ServerStatusBanner";
+import { Badge, Button, Card, Chip, DietMark, Skeleton } from "@/components/ui";
 import { API_BASE } from "@/lib/api";
 import type {
   AuthSessionResponse,
@@ -14,6 +14,13 @@ import type {
 } from "@/lib/types";
 
 const CITIES = ["Bengaluru", "Chennai", "Delhi", "Hyderabad", "Mumbai", "Pune"];
+const DIET_CARDS = [
+  { id: "veg", label: "Vegetarian", desc: "Plant-based + dairy, no meat or egg" },
+  { id: "jain", label: "Jain Strict", desc: "Jain-friendly veg only, no root/egg" },
+  { id: "eggetarian", label: "Eggetarian", desc: "Vegetarian plus egg dishes" },
+  { id: "nonveg", label: "Non-Veg", desc: "All cuisines, allergens still guarded" },
+] as const;
+const COMMON_ALLERGENS = ["peanut", "dairy", "gluten", "shellfish", "soy", "tree nut", "sesame", "egg"];
 
 export function ProfileManager() {
   const [authChecked, setAuthChecked] = useState(false);
@@ -241,52 +248,84 @@ export function ProfileManager() {
   const displayToken = createdToken?.token ?? "<YOUR_MCP_TOKEN>";
   const renderWithToken = (raw: string) => raw.replaceAll("<YOUR_MCP_TOKEN>", displayToken);
 
+  const selectedAllergens = allergensText
+    .split(",")
+    .map((s) => s.trim().toLowerCase())
+    .filter(Boolean);
+
+  const toggleAllergenChip = (alg: string) => {
+    const set = new Set(selectedAllergens);
+    if (set.has(alg)) {
+      set.delete(alg);
+    } else {
+      set.add(alg);
+    }
+    setAllergensText(Array.from(set).join(", "));
+  };
+
+  const vscodeCopilotJson = configs
+    ? JSON.stringify(
+        {
+          mcpServers: {
+            "twiggy-genie": {
+              type: "http",
+              url: configs.mcp_url,
+              headers: {
+                Authorization: "Bearer " + (createdToken?.token ?? "<YOUR_TOKEN>"),
+              },
+              tools: ["*"],
+            },
+          },
+        },
+        null,
+        2,
+      )
+    : "";
+
   return (
-    <div className="mx-auto flex w-full max-w-4xl flex-col gap-6 px-4 py-6">
-      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-200 pb-4 dark:border-zinc-800">
+    <div className="mx-auto flex w-full max-w-5xl flex-col gap-6 px-4 py-8">
+      <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Profile &amp; MCP Tokens</h1>
-          <p className="text-sm text-zinc-600 dark:text-zinc-400">
-            Configure safety preferences, location, and manage remote MCP bearer tokens.
+          <Badge tone="safe" className="mb-2">
+            <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
+            Safety &amp; MCP Credentials
+          </Badge>
+          <h1 className="font-display text-3xl font-bold tracking-tight text-[var(--text-primary)]">
+            Profile &amp; MCP Tokens
+          </h1>
+          <p className="mt-1 text-sm text-[var(--text-secondary)]">
+            Configure your diet, allergen guardrails, budget, and remote MCP bearer tokens.
           </p>
         </div>
-        <div className="flex gap-2">
-          <Link
-            href="/"
-            className="rounded-md border border-zinc-300 px-3 py-1.5 text-sm hover:bg-zinc-50 dark:border-zinc-700 dark:hover:bg-zinc-900"
-          >
-            ← Restaurants
-          </Link>
-          <Link
-            href="/chat"
-            className="rounded-md bg-zinc-900 px-3 py-1.5 text-sm font-medium text-white hover:bg-zinc-700 dark:bg-zinc-100 dark:text-zinc-900"
-          >
-            Genie Chat →
-          </Link>
-        </div>
-      </header>
-
-      <ServerStatusBanner />
+      </div>
 
       {error && (
         <div
           role="alert"
-          className="rounded-md border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-800 dark:border-red-800 dark:bg-red-950 dark:text-red-200"
+          className="rounded-2xl border border-[var(--accent-chili)]/35 bg-[var(--accent-chili-soft)] px-4 py-3 text-sm font-medium text-[var(--accent-chili)]"
         >
           {error}
         </div>
       )}
       {statusMsg && (
-        <div className="rounded-md border border-emerald-300 bg-emerald-50 px-4 py-3 text-sm text-emerald-900 dark:border-emerald-800 dark:bg-emerald-950 dark:text-emerald-200">
+        <div
+          role="status"
+          className="rounded-2xl border border-[var(--accent-leaf)]/35 bg-[var(--accent-leaf-soft)] px-4 py-3 text-sm font-medium text-[var(--accent-leaf)]"
+        >
           {statusMsg}
         </div>
       )}
 
       {!authChecked ? (
-        <p className="text-sm text-zinc-500">Checking session...</p>
+        <Card className="p-6">
+          <Skeleton className="h-6 w-1/3" />
+          <Skeleton className="mt-4 h-32 w-full" />
+        </Card>
       ) : !profile ? (
-        <section className="rounded-lg border border-zinc-200 bg-zinc-50 p-5 dark:border-zinc-800 dark:bg-zinc-900/50">
-          <h2 className="text-base font-semibold">Sign in to manage your profile &amp; MCP keys</h2>
+        <Card className="p-6">
+          <h2 className="font-display text-lg font-bold text-[var(--text-primary)]">
+            Sign in to manage your profile &amp; MCP keys
+          </h2>
           <form
             onSubmit={(e) => {
               e.preventDefault();
@@ -294,75 +333,118 @@ export function ProfileManager() {
             }}
             className="mt-4 flex flex-wrap items-end gap-3"
           >
-            <div className="flex gap-1">
-              <button
-                type="button"
-                onClick={() => setAuthTab("login")}
-                className={`rounded px-2.5 py-1.5 text-xs font-medium ${
-                  authTab === "login"
-                    ? "bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900"
-                    : "border border-zinc-300 dark:border-zinc-700"
-                }`}
-              >
+            <div className="flex gap-1.5">
+              <Chip selected={authTab === "login"} onClick={() => setAuthTab("login")}>
                 Log in
-              </button>
-              <button
-                type="button"
-                onClick={() => setAuthTab("signup")}
-                className={`rounded px-2.5 py-1.5 text-xs font-medium ${
-                  authTab === "signup"
-                    ? "bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900"
-                    : "border border-zinc-300 dark:border-zinc-700"
-                }`}
-              >
+              </Chip>
+              <Chip selected={authTab === "signup"} onClick={() => setAuthTab("signup")}>
                 Sign up
-              </button>
+              </Chip>
             </div>
             <input
               type="email"
               value={authEmail}
               onChange={(e) => setAuthEmail(e.target.value)}
               placeholder="Email"
+              aria-label="Email"
               required
-              className="rounded border border-zinc-300 bg-white px-3 py-1.5 text-sm dark:border-zinc-700 dark:bg-zinc-900"
+              className="min-h-[44px] rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3.5 text-sm"
             />
             <input
               type="password"
               value={authPassword}
               onChange={(e) => setAuthPassword(e.target.value)}
               placeholder="Password (8+ chars)"
+              aria-label="Password"
               required
               minLength={authTab === "signup" ? 8 : 1}
-              className="rounded border border-zinc-300 bg-white px-3 py-1.5 text-sm dark:border-zinc-700 dark:bg-zinc-900"
+              className="min-h-[44px] rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3.5 text-sm"
             />
-            <button
-              type="submit"
-              disabled={busy}
-              className="rounded bg-zinc-900 px-4 py-1.5 text-sm font-medium text-white hover:bg-zinc-700 disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-900"
-            >
+            <Button type="submit" disabled={busy} loading={busy}>
               {authTab === "signup" ? "Create Account" : "Log in"}
-            </button>
+            </Button>
           </form>
-        </section>
+        </Card>
       ) : (
         <>
-          <section className="rounded-lg border border-zinc-200 p-5 dark:border-zinc-800">
-            <h2 className="text-lg font-semibold">Profile &amp; Safety Preferences</h2>
-            <p className="mt-1 text-xs text-zinc-500">
-              Account: {profile.email}. Changing diet or allergens updates search immediately and
-              invalidates any open order previews.
+          <Card className="p-6">
+            <h2 className="font-display text-xl font-bold text-[var(--text-primary)]">
+              Profile &amp; Safety Preferences
+            </h2>
+            <p className="mt-1 text-xs text-[var(--text-secondary)]">
+              Account: <strong>{profile.email}</strong>. Changing diet or allergens updates search
+              immediately and invalidates any open order previews.
             </p>
-            <div className="mt-4 grid gap-4 sm:grid-cols-2">
-              <label className="flex flex-col gap-1 text-xs font-medium">
+
+            <div className="mt-5">
+              <p className="mb-2 text-xs font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                1. Dietary Profile
+              </p>
+              <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
+                {DIET_CARDS.map((d) => {
+                  const selected = diet === d.id;
+                  return (
+                    <button
+                      key={d.id}
+                      type="button"
+                      onClick={() => setDiet(d.id)}
+                      aria-pressed={selected}
+                      className={`min-h-[44px] rounded-2xl border p-3.5 text-left transition-all ${
+                        selected
+                          ? "border-[var(--accent-saffron)] bg-[var(--accent-saffron-soft)]"
+                          : "border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:border-[var(--border-strong)]"
+                      }`}
+                    >
+                      <div className="flex items-center gap-2">
+                        <DietMark diet={d.id} size="md" />
+                        <span className="text-sm font-bold text-[var(--text-primary)]">
+                          {d.label}
+                        </span>
+                      </div>
+                      <p className="mt-1 text-[11px] text-[var(--text-secondary)]">{d.desc}</p>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="mt-5">
+              <p className="mb-2 text-xs font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                2. Allergen Guardrails (tap or type)
+              </p>
+              <div className="mb-2.5 flex flex-wrap gap-2">
+                {COMMON_ALLERGENS.map((alg) => (
+                  <Chip
+                    key={alg}
+                    tone="danger"
+                    selected={selectedAllergens.includes(alg)}
+                    onClick={() => toggleAllergenChip(alg)}
+                  >
+                    {alg}
+                  </Chip>
+                ))}
+              </div>
+              <input
+                type="text"
+                value={allergensText}
+                onChange={(e) => setAllergensText(e.target.value)}
+                placeholder="e.g. peanut, dairy, gluten"
+                aria-label="Allergens comma-separated"
+                className="min-h-[44px] w-full rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3.5 text-sm text-[var(--text-primary)]"
+              />
+            </div>
+
+            <div className="mt-5 grid gap-4 sm:grid-cols-2">
+              <label className="flex flex-col gap-1 text-xs font-semibold text-[var(--text-secondary)]">
                 Display Name
                 <input
                   type="text"
                   value={displayName}
                   onChange={(e) => setDisplayName(e.target.value)}
-                  className="rounded border border-zinc-300 bg-white px-3 py-1.5 text-sm dark:border-zinc-700 dark:bg-zinc-900"
+                  className="min-h-[44px] rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3.5 text-sm text-[var(--text-primary)]"
                 />
               </label>
-              <label className="flex flex-col gap-1 text-xs font-medium">
+              <label className="flex flex-col gap-1 text-xs font-semibold text-[var(--text-secondary)]">
                 City
                 <select
                   value={city}
@@ -371,7 +453,7 @@ export function ProfileManager() {
                     setLatText("");
                     setLngText("");
                   }}
-                  className="rounded border border-zinc-300 bg-white px-3 py-1.5 text-sm dark:border-zinc-700 dark:bg-zinc-900"
+                  className="min-h-[44px] rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3.5 text-sm text-[var(--text-primary)]"
                 >
                   {CITIES.map((c) => (
                     <option key={c} value={c}>
@@ -380,93 +462,81 @@ export function ProfileManager() {
                   ))}
                 </select>
               </label>
-              <label className="flex flex-col gap-1 text-xs font-medium sm:col-span-2">
+              <label className="flex flex-col gap-1 text-xs font-semibold text-[var(--text-secondary)] sm:col-span-2">
                 Delivery Address
                 <input
                   type="text"
                   value={address}
                   onChange={(e) => setAddress(e.target.value)}
-                  className="rounded border border-zinc-300 bg-white px-3 py-1.5 text-sm dark:border-zinc-700 dark:bg-zinc-900"
+                  className="min-h-[44px] rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3.5 text-sm text-[var(--text-primary)]"
                 />
               </label>
-              <label className="flex flex-col gap-1 text-xs font-medium">
+              <label className="flex flex-col gap-1 text-xs font-semibold text-[var(--text-secondary)]">
                 Latitude (optional)
                 <input
                   type="text"
                   value={latText}
                   onChange={(e) => setLatText(e.target.value)}
-                  className="rounded border border-zinc-300 bg-white px-3 py-1.5 text-sm dark:border-zinc-700 dark:bg-zinc-900"
+                  className="tabular-nums min-h-[44px] rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3.5 text-sm text-[var(--text-primary)]"
                 />
               </label>
-              <label className="flex flex-col gap-1 text-xs font-medium">
+              <label className="flex flex-col gap-1 text-xs font-semibold text-[var(--text-secondary)]">
                 Longitude (optional)
                 <input
                   type="text"
                   value={lngText}
                   onChange={(e) => setLngText(e.target.value)}
-                  className="rounded border border-zinc-300 bg-white px-3 py-1.5 text-sm dark:border-zinc-700 dark:bg-zinc-900"
+                  className="tabular-nums min-h-[44px] rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3.5 text-sm text-[var(--text-primary)]"
                 />
               </label>
-              <label className="flex flex-col gap-1 text-xs font-medium">
-                Diet
-                <select
-                  value={diet}
-                  onChange={(e) => setDiet(e.target.value as typeof diet)}
-                  className="rounded border border-zinc-300 bg-white px-3 py-1.5 text-sm dark:border-zinc-700 dark:bg-zinc-900"
-                >
-                  <option value="veg">veg</option>
-                  <option value="jain">jain</option>
-                  <option value="eggetarian">eggetarian</option>
-                  <option value="nonveg">nonveg</option>
-                </select>
-              </label>
-              <label className="flex flex-col gap-1 text-xs font-medium">
-                Default Budget (₹)
+              <div className="sm:col-span-2">
+                <div className="mb-1 flex items-center justify-between text-xs font-semibold text-[var(--text-secondary)]">
+                  <span>Default Budget</span>
+                  <span className="tabular-nums text-sm font-bold text-[var(--accent-saffron)]">
+                    ₹{budgetRupees}
+                  </span>
+                </div>
                 <input
-                  type="number"
-                  min={50}
-                  value={budgetRupees}
+                  type="range"
+                  min={100}
+                  max={2500}
+                  step={50}
+                  value={Math.min(2500, Math.max(100, budgetRupees))}
                   onChange={(e) => setBudgetRupees(Number(e.target.value) || 500)}
-                  className="rounded border border-zinc-300 bg-white px-3 py-1.5 text-sm dark:border-zinc-700 dark:bg-zinc-900"
+                  aria-label="Default budget in rupees"
+                  className="w-full accent-[var(--accent-saffron)]"
                 />
-              </label>
-              <label className="flex flex-col gap-1 text-xs font-medium sm:col-span-2">
-                Allergens (comma-separated)
-                <input
-                  type="text"
-                  value={allergensText}
-                  onChange={(e) => setAllergensText(e.target.value)}
-                  placeholder="e.g. peanut, dairy, gluten"
-                  className="rounded border border-zinc-300 bg-white px-3 py-1.5 text-sm dark:border-zinc-700 dark:bg-zinc-900"
-                />
-              </label>
+              </div>
             </div>
-            <button
-              type="button"
-              onClick={handleSaveProfile}
-              disabled={busy}
-              className="mt-4 rounded-md bg-zinc-900 px-4 py-2 text-sm font-medium text-white hover:bg-zinc-700 disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-900"
-            >
-              Save Profile
-            </button>
-          </section>
 
-          <section className="rounded-lg border border-zinc-200 p-5 dark:border-zinc-800">
-            <h2 className="text-lg font-semibold">MCP Bearer Tokens</h2>
-            <p className="mt-1 text-xs text-zinc-500">
+            <div className="mt-5">
+              <Button onClick={handleSaveProfile} disabled={busy} loading={busy}>
+                Save Profile
+              </Button>
+            </div>
+          </Card>
+
+          <Card className="p-6">
+            <div className="flex items-center gap-2">
+              <KeyRound className="h-5 w-5 text-[var(--accent-saffron)]" aria-hidden="true" />
+              <h2 className="font-display text-xl font-bold text-[var(--text-primary)]">
+                MCP Bearer Tokens
+              </h2>
+            </div>
+            <p className="mt-1 text-xs text-[var(--text-secondary)]">
               Tokens are shown once on creation and stored as HMAC-SHA256 hashes only.
             </p>
             <div className="mt-4 flex flex-wrap items-end gap-3">
-              <label className="flex flex-col gap-1 text-xs font-medium">
+              <label className="flex flex-col gap-1 text-xs font-semibold text-[var(--text-secondary)]">
                 Label
                 <input
                   type="text"
                   value={tokenLabel}
                   onChange={(e) => setTokenLabel(e.target.value)}
-                  className="w-44 rounded border border-zinc-300 bg-white px-3 py-1.5 text-sm dark:border-zinc-700 dark:bg-zinc-900"
+                  className="min-h-[44px] w-44 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3.5 text-sm"
                 />
               </label>
-              <label className="flex flex-col gap-1 text-xs font-medium">
+              <label className="flex flex-col gap-1 text-xs font-semibold text-[var(--text-secondary)]">
                 Expires (days)
                 <input
                   type="number"
@@ -474,80 +544,84 @@ export function ProfileManager() {
                   max={365}
                   value={expiresDays}
                   onChange={(e) => setExpiresDays(Number(e.target.value) || 30)}
-                  className="w-24 rounded border border-zinc-300 bg-white px-3 py-1.5 text-sm dark:border-zinc-700 dark:bg-zinc-900"
+                  className="tabular-nums min-h-[44px] w-24 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3.5 text-sm"
                 />
               </label>
-              <button
-                type="button"
-                onClick={handleCreateToken}
-                disabled={busy}
-                className="rounded-md bg-emerald-700 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-600 disabled:opacity-50"
-              >
+              <Button variant="confirm" onClick={handleCreateToken} disabled={busy} loading={busy}>
                 Create MCP Token
-              </button>
+              </Button>
             </div>
 
             {createdToken && (
-              <div className="mt-4 rounded-md border border-amber-400 bg-amber-50 p-4 text-sm dark:border-amber-600 dark:bg-amber-950/40">
-                <p className="font-semibold text-amber-900 dark:text-amber-200">
-                  {createdToken.warning}
-                </p>
+              <div className="mt-4 rounded-2xl border border-[var(--accent-turmeric)]/40 bg-[var(--accent-turmeric-soft)] p-4 text-sm">
+                <p className="font-bold text-[var(--text-primary)]">{createdToken.warning}</p>
                 <div className="mt-2 flex items-center gap-2">
-                  <code className="flex-1 overflow-x-auto rounded bg-white px-2.5 py-1.5 font-mono text-xs dark:bg-zinc-900">
+                  <code className="flex-1 overflow-x-auto rounded-xl bg-[var(--bg-surface)] px-3 py-2 font-mono text-xs">
                     {createdToken.token}
                   </code>
-                  <button
-                    type="button"
+                  <Button
+                    variant="secondary"
+                    size="sm"
                     onClick={() => handleCopy("token", createdToken.token)}
-                    className="rounded border border-zinc-300 bg-white px-3 py-1.5 text-xs font-medium dark:border-zinc-700 dark:bg-zinc-900"
                   >
+                    {copiedKey === "token" ? (
+                      <Check className="h-4 w-4 text-[var(--accent-leaf)]" />
+                    ) : (
+                      <Copy className="h-4 w-4" />
+                    )}
                     {copiedKey === "token" ? "Copied" : "Copy"}
-                  </button>
+                  </Button>
                 </div>
               </div>
             )}
 
-            <ul className="mt-4 divide-y divide-zinc-200 text-sm dark:divide-zinc-800">
+            <ul className="mt-4 divide-y divide-[var(--border-subtle)] text-sm">
               {tokens.length === 0 ? (
-                <li className="py-3 text-xs text-zinc-500">No personal MCP tokens created yet.</li>
+                <li className="py-3 text-xs text-[var(--text-muted)]">
+                  No personal MCP tokens created yet.
+                </li>
               ) : (
                 tokens.map((t) => (
-                  <li key={t.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
-                    <div>
-                      <span className="font-medium">{t.label}</span>{" "}
-                      <span
-                        className={`ml-2 rounded-full px-2 py-0.5 text-xs ${
-                          t.active
-                            ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300"
-                            : "bg-zinc-200 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-400"
-                        }`}
-                      >
+                  <li key={t.id} className="flex flex-wrap items-center justify-between gap-2 py-3">
+                    <div className="flex items-center gap-2">
+                      <span className="font-semibold text-[var(--text-primary)]">{t.label}</span>
+                      <Badge tone={t.active ? "safe" : "neutral"}>
                         {t.active ? "Active" : "Revoked"}
-                      </span>
+                      </Badge>
                     </div>
                     {t.active && (
-                      <button
-                        type="button"
+                      <Button
+                        variant="danger"
+                        size="sm"
                         onClick={() => handleRevokeToken(t.id)}
                         disabled={busy}
-                        className="rounded border border-red-300 px-2.5 py-1 text-xs font-medium text-red-700 hover:bg-red-50 dark:border-red-800 dark:text-red-300"
                       >
+                        <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                         Revoke
-                      </button>
+                      </Button>
                     )}
                   </li>
                 ))
               )}
             </ul>
-          </section>
+          </Card>
 
           {configs && (
-            <section className="rounded-lg border border-zinc-200 p-5 dark:border-zinc-800">
-              <h2 className="text-lg font-semibold">Copy-Paste MCP Client Config</h2>
-              <p className="mt-1 text-xs text-zinc-500">Endpoint: {configs.mcp_url}</p>
+            <Card className="p-6">
+              <h2 className="font-display text-xl font-bold text-[var(--text-primary)]">
+                Copy-Paste MCP Client Config
+              </h2>
+              <p className="mt-1 text-xs text-[var(--text-secondary)]">
+                Endpoint: <code className="font-mono">{configs.mcp_url}</code>
+              </p>
               <div className="mt-4 space-y-4">
                 {[
-                  { key: "cursor", title: "Cursor (.cursor/mcp.json)", body: configs.cursor_json },
+                  { key: "cursor", title: "Cursor (~/.cursor/mcp.json)", body: configs.cursor_json },
+                  {
+                    key: "vscode",
+                    title: "VS Code Copilot (~/.copilot/mcp-config.json)",
+                    body: vscodeCopilotJson,
+                  },
                   {
                     key: "claude",
                     title: "Claude Desktop (claude_desktop_config.json)",
@@ -561,25 +635,35 @@ export function ProfileManager() {
                 ].map((cfg) => {
                   const text = renderWithToken(cfg.body);
                   return (
-                    <div key={cfg.key} className="rounded border border-zinc-200 p-3 dark:border-zinc-800">
-                      <div className="flex items-center justify-between">
-                        <span className="text-xs font-semibold">{cfg.title}</span>
-                        <button
-                          type="button"
+                    <div
+                      key={cfg.key}
+                      className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/40 p-3.5"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-bold text-[var(--text-primary)]">
+                          {cfg.title}
+                        </span>
+                        <Button
+                          variant="secondary"
+                          size="sm"
                           onClick={() => handleCopy(cfg.key, text)}
-                          className="rounded border border-zinc-300 px-2 py-0.5 text-xs dark:border-zinc-700"
                         >
+                          {copiedKey === cfg.key ? (
+                            <Check className="h-3.5 w-3.5 text-[var(--accent-leaf)]" />
+                          ) : (
+                            <Copy className="h-3.5 w-3.5" />
+                          )}
                           {copiedKey === cfg.key ? "Copied" : "Copy"}
-                        </button>
+                        </Button>
                       </div>
-                      <pre className="mt-2 overflow-x-auto rounded bg-zinc-50 p-2 font-mono text-xs dark:bg-zinc-900">
+                      <pre className="mt-2 overflow-x-auto rounded-xl bg-[var(--bg-surface)] p-3 font-mono text-xs text-[var(--text-primary)]">
                         {text}
                       </pre>
                     </div>
                   );
                 })}
               </div>
-            </section>
+            </Card>
           )}
         </>
       )}

@@ -1,5 +1,6 @@
 "use client";
 
+import { AlertTriangle, RefreshCw, Sparkles } from "lucide-react";
 import { useEffect, useState } from "react";
 import { API_BASE, fetchWithColdStartRetry } from "@/lib/api";
 
@@ -48,9 +49,11 @@ export function ServerStatusBanner() {
     return (
       <div
         role="status"
-        className="mb-4 rounded-md border border-amber-300 bg-amber-50 px-4 py-2.5 text-sm text-amber-900 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-200"
+        aria-live="polite"
+        className="mb-3 flex items-center gap-2.5 rounded-2xl border border-[var(--accent-turmeric)]/35 bg-[var(--accent-turmeric-soft)] px-4 py-3 text-sm font-medium text-[var(--text-primary)]"
       >
-        Waking up the API server (free tier cold starts take about 30–60 seconds)…
+        <Sparkles className="h-4 w-4 shrink-0 animate-pulse text-[var(--accent-saffron)]" aria-hidden="true" />
+        <span>Server is waking up on free-tier hosting (about 30–60s)…</span>
       </div>
     );
   }
@@ -58,17 +61,21 @@ export function ServerStatusBanner() {
   return (
     <div
       role="alert"
-      className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-md border border-red-300 bg-red-50 px-4 py-2.5 text-sm text-red-800 dark:border-red-800 dark:bg-red-950/40 dark:text-red-200"
+      className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[var(--accent-chili)]/35 bg-[var(--accent-chili-soft)] px-4 py-3 text-sm text-[var(--accent-chili)]"
     >
-      <span>Could not reach API server at {API_BASE}. It may still be starting up.</span>
+      <span className="flex items-center gap-2 font-medium">
+        <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
+        Could not reach API server at {API_BASE}. It may still be waking up.
+      </span>
       <button
         type="button"
         onClick={() => {
           setState("checking");
           setAttemptKey((k) => k + 1);
         }}
-        className="rounded border border-red-400 px-2.5 py-1 text-xs font-medium hover:bg-red-100 dark:border-red-700 dark:hover:bg-red-900"
+        className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-current px-3 py-1 text-xs font-semibold hover:bg-white/20"
       >
+        <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
         Retry
       </button>
     </div>
