@@ -1,9 +1,23 @@
 "use client";
 
-import Link from "next/link";
+import {
+  Mic,
+  MicOff,
+  RotateCcw,
+  Send,
+  ShieldCheck,
+  ShoppingBag,
+  Sparkles,
+  Square,
+} from "lucide-react";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { ServerStatusBanner } from "@/components/ServerStatusBanner";
+import { CartPanel } from "@/components/chat/CartPanel";
+import { OrderTrackerCard } from "@/components/chat/OrderTrackerCard";
+import { PreviewReceiptCard } from "@/components/chat/PreviewReceiptCard";
+import { ToolTraceTimeline } from "@/components/chat/ToolTraceTimeline";
+import { Badge, Button, Card, Chip, DietMark, Sheet } from "@/components/ui";
 import { API_BASE, fetchWithColdStartRetry } from "@/lib/api";
+import { safeDisplayText } from "@/lib/escape";
 import type {
   AuthSessionResponse,
   CartState,
@@ -100,14 +114,6 @@ interface ContextualSuggestionsData {
   }>;
 }
 
-const ORDER_STAGES = [
-  "PLACED",
-  "ACCEPTED",
-  "PREPARING",
-  "OUT_FOR_DELIVERY",
-  "DELIVERED",
-] as const;
-
 const DEMO_PROFILES = [
   {
     label: "Veg + Peanut Allergy (Hyderabad)",
@@ -153,16 +159,6 @@ const EMPTY_CART: CartState = {
 
 function formatInr(paise: number): string {
   return `₹${(paise / 100).toFixed(paise % 100 === 0 ? 0 : 2)}`;
-}
-
-function isSafetyBlockedStep(step: ToolTraceEntry): boolean {
-  if (step.status === "blocked") return true;
-  const upper = step.summary.toUpperCase();
-  return (
-    upper.includes("ALLERGEN_BLOCKED") ||
-    upper.includes("DIET_BLOCKED") ||
-    upper.includes("HIGH_VALUE_CONFIRM_REQUIRED")
-  );
 }
 
 export function GenieChat() {
@@ -212,6 +208,7 @@ export function GenieChat() {
   const [streamStatus, setStreamStatus] = useState<string | null>(null);
   const [lastPrompt, setLastPrompt] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [cartSheetOpen, setCartSheetOpen] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
   const seenOrderStatusesRef = useRef<Set<string>>(new Set());
   const lastOrderEventIdRef = useRef<string | null>(null);
@@ -1000,254 +997,233 @@ export function GenieChat() {
     }
   };
 
-  const canConfirm =
-    pendingPreview !== null && (!pendingPreview.requires_high_value_confirm || hvAck);
+  const handleCancelOrder = async () => {
+    if (!placedOrder || (!token && !accountUser) || busy) return;
+    setError(null);
+    setBusy(true);
+    try {
+      const res = await fetch(
+        `${API_BASE}/orders/${encodeURIComponent(placedOrder.order_id)}/cancel`,
+        {
+          method: "POST",
+          headers: buildUnsafeHeaders(token),
+          credentials: "include",
+          body: JSON.stringify({ reason: "Cancelled by user from Genie UI" }),
+        },
+      );
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(body?.message ?? body?.detail?.message ?? `Cancel failed (${res.status})`);
+      }
+      setPlacedOrder((prev) => (prev ? { ...prev, status: String(body.status ?? "CANCELLED") } : prev));
+      setTrackingState("done");
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
 
   return (
-    <main
-      id="main-content"
-      className="mx-auto flex w-full max-w-6xl flex-col gap-5 px-3 py-4 pb-24 sm:px-6 sm:py-6 sm:pb-8"
-    >
-      <header className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-orange-200/80 bg-white/90 px-4 py-4 shadow-sm backdrop-blur dark:border-stone-800 dark:bg-stone-900/90">
-        <div>
-          <div className="flex items-center gap-2">
-            <span
-              aria-hidden="true"
-              className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-orange-600 text-sm font-bold text-white"
-            >
-              TG
-            </span>
-            <h1 className="text-xl font-bold tracking-tight text-stone-900 sm:text-2xl dark:text-stone-50">
+    <div className="mx-auto flex w-full max-w-6xl flex-col gap-5 px-4 py-5 pb-28 sm:py-6 lg:pb-10">
+      <Card className="p-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <div className="flex items-center gap-2">
+              <Badge tone="safe">
+                <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
+                Code-Guarded MCP Chat
+              </Badge>
+              {token && (
+                <Badge tone="saffron">
+                  <DietMark diet={diet} />
+                  <span>
+                    {diet} · {city}
+                  </span>
+                </Badge>
+              )}
+            </div>
+            <h1 className="font-display mt-1.5 text-2xl font-bold tracking-tight text-[var(--text-primary)]">
               Twiggy Genie
             </h1>
+            <p className="text-xs text-[var(--text-secondary)]">
+              Only <strong className="text-[var(--text-primary)]">Confirm</strong> unlocks{" "}
+              <code className="rounded bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[11px]">
+                place_order
+              </code>
+              .
+            </p>
           </div>
-          <p className="mt-1 text-xs text-stone-600 sm:text-sm dark:text-stone-400">
-            Allergen-safe ordering via FastMCP. Only{" "}
-            <strong className="text-stone-900 dark:text-stone-100">Confirm</strong> unlocks{" "}
-            <code className="rounded bg-orange-100 px-1 text-orange-900 dark:bg-stone-800 dark:text-orange-300">
-              place_order
-            </code>
-            .
-          </p>
-        </div>
-        <nav aria-label="Primary navigation" className="flex flex-wrap gap-2">
-          <Link
-            href="/"
-            className="inline-flex min-h-[40px] items-center rounded-lg border border-stone-300 bg-white px-3 py-1.5 text-sm font-medium text-stone-800 hover:bg-stone-100 dark:border-stone-700 dark:bg-stone-900 dark:text-stone-100 dark:hover:bg-stone-800"
-          >
-            ← Restaurants
-          </Link>
-          <Link
-            href="/profile"
-            className="inline-flex min-h-[40px] items-center rounded-lg border border-stone-300 bg-white px-3 py-1.5 text-sm font-medium text-stone-800 hover:bg-stone-100 dark:border-stone-700 dark:bg-stone-900 dark:text-stone-100 dark:hover:bg-stone-800"
-          >
-            Profile &amp; MCP
-          </Link>
-        </nav>
-      </header>
 
-      <ServerStatusBanner />
-
-      <section className="rounded-lg border border-zinc-200 bg-zinc-50 p-4 dark:border-zinc-800 dark:bg-zinc-900/50">
-        {accountUser ? (
-          <div className="flex flex-wrap items-center justify-between gap-3 text-sm">
-            <span>
-              Signed in as <strong>{accountUser.email}</strong> ({accountUser.diet},{" "}
-              {accountUser.city})
-            </span>
-            <button
-              type="button"
-              onClick={handleLogout}
-              disabled={busy}
-              className="rounded border border-zinc-300 bg-white px-3 py-1.5 text-xs font-medium hover:bg-zinc-100 dark:border-zinc-700 dark:bg-zinc-900"
-            >
-              Log out
-            </button>
-          </div>
-        ) : (
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              void handleAccountSubmit();
-            }}
-            className="flex flex-wrap items-end gap-2"
-          >
-            <div className="flex gap-1 self-center">
-              <button
-                type="button"
-                onClick={() => setAuthTab("login")}
-                className={`rounded px-2.5 py-1 text-xs font-medium ${
-                  authTab === "login"
-                    ? "bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900"
-                    : "border border-zinc-300 dark:border-zinc-700"
-                }`}
-              >
-                Log in
-              </button>
-              <button
-                type="button"
-                onClick={() => setAuthTab("signup")}
-                className={`rounded px-2.5 py-1 text-xs font-medium ${
-                  authTab === "signup"
-                    ? "bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900"
-                    : "border border-zinc-300 dark:border-zinc-700"
-                }`}
-              >
-                Sign up
-              </button>
+          {accountUser ? (
+            <div className="flex flex-wrap items-center gap-3 text-xs">
+              <span className="text-[var(--text-secondary)]">
+                Signed in as{" "}
+                <strong className="text-[var(--text-primary)]">{accountUser.email}</strong>
+              </span>
+              <Button variant="secondary" size="sm" onClick={handleLogout} disabled={busy}>
+                Log out
+              </Button>
             </div>
-            {authTab === "signup" && (
-              <input
-                type="text"
-                value={authName}
-                onChange={(e) => setAuthName(e.target.value)}
-                placeholder="Name (optional)"
-                aria-label="Display name"
-                className="w-36 rounded border border-zinc-300 bg-white px-2.5 py-1.5 text-sm dark:border-zinc-700 dark:bg-zinc-900"
-              />
-            )}
-            <input
-              type="email"
-              value={authEmail}
-              onChange={(e) => setAuthEmail(e.target.value)}
-              placeholder="Email"
-              aria-label="Email"
-              required
-              className="w-48 rounded border border-zinc-300 bg-white px-2.5 py-1.5 text-sm dark:border-zinc-700 dark:bg-zinc-900"
-            />
-            <input
-              type="password"
-              value={authPassword}
-              onChange={(e) => setAuthPassword(e.target.value)}
-              placeholder="Password (8+ chars)"
-              aria-label="Password"
-              required
-              minLength={authTab === "signup" ? 8 : 1}
-              className="w-40 rounded border border-zinc-300 bg-white px-2.5 py-1.5 text-sm dark:border-zinc-700 dark:bg-zinc-900"
-            />
-            <button
-              type="submit"
-              disabled={busy}
-              className="rounded bg-zinc-900 px-3 py-1.5 text-sm font-medium text-white hover:bg-zinc-700 disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-900"
+          ) : (
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                void handleAccountSubmit();
+              }}
+              className="flex flex-wrap items-center gap-2"
             >
-              {authTab === "signup" ? "Create Account" : "Log in"}
-            </button>
-          </form>
-        )}
-      </section>
+              <div className="flex gap-1">
+                <Chip selected={authTab === "login"} onClick={() => setAuthTab("login")}>
+                  Log in
+                </Chip>
+                <Chip selected={authTab === "signup"} onClick={() => setAuthTab("signup")}>
+                  Sign up
+                </Chip>
+              </div>
+              {authTab === "signup" && (
+                <input
+                  type="text"
+                  value={authName}
+                  onChange={(e) => setAuthName(e.target.value)}
+                  placeholder="Name"
+                  aria-label="Display name"
+                  className="min-h-[44px] w-32 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3 text-sm"
+                />
+              )}
+              <input
+                type="email"
+                value={authEmail}
+                onChange={(e) => setAuthEmail(e.target.value)}
+                placeholder="Email"
+                aria-label="Email"
+                required
+                className="min-h-[44px] w-44 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3 text-sm"
+              />
+              <input
+                type="password"
+                value={authPassword}
+                onChange={(e) => setAuthPassword(e.target.value)}
+                placeholder="Password"
+                aria-label="Password"
+                required
+                minLength={authTab === "signup" ? 8 : 1}
+                className="min-h-[44px] w-36 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3 text-sm"
+              />
+              <Button type="submit" size="sm" disabled={busy}>
+                {authTab === "signup" ? "Create Account" : "Log in"}
+              </Button>
+            </form>
+          )}
+        </div>
 
-      <section className="flex flex-wrap items-end gap-3 rounded-lg border border-zinc-200 bg-zinc-50 p-4 dark:border-zinc-800 dark:bg-zinc-900/50">
-        <label className="flex flex-col gap-1 text-xs font-medium text-zinc-600 dark:text-zinc-400">
-          Diet
-          <select
-            value={diet}
-            onChange={(e) => setDiet(e.target.value as typeof diet)}
-            className="rounded border border-zinc-300 bg-white px-2.5 py-1.5 text-sm text-zinc-900 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
-          >
-            <option value="veg">veg</option>
-            <option value="jain">jain</option>
-            <option value="eggetarian">eggetarian</option>
-            <option value="nonveg">nonveg</option>
-          </select>
-        </label>
-        <label className="flex flex-col gap-1 text-xs font-medium text-zinc-600 dark:text-zinc-400">
-          City
-          <select
-            value={city}
-            onChange={(e) => setCity(e.target.value)}
-            className="rounded border border-zinc-300 bg-white px-2.5 py-1.5 text-sm text-zinc-900 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
-          >
-            <option value="Bengaluru">Bengaluru</option>
-            <option value="Chennai">Chennai</option>
-            <option value="Delhi">Delhi</option>
-            <option value="Hyderabad">Hyderabad</option>
-            <option value="Mumbai">Mumbai</option>
-            <option value="Pune">Pune</option>
-          </select>
-        </label>
-        <label className="flex flex-col gap-1 text-xs font-medium text-zinc-600 dark:text-zinc-400">
-          Allergens (comma-separated)
-          <input
-            type="text"
-            value={allergensText}
-            onChange={(e) => setAllergensText(e.target.value)}
-            placeholder="e.g. peanut, dairy"
-            className="w-44 rounded border border-zinc-300 bg-white px-2.5 py-1.5 text-sm text-zinc-900 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
-          />
-        </label>
-        <label className="flex flex-col gap-1 text-xs font-medium text-zinc-600 dark:text-zinc-400">
-          Budget (₹)
-          <input
-            type="number"
-            min={50}
-            value={budget}
-            onChange={(e) => setBudget(Number(e.target.value) || 500)}
-            className="w-24 rounded border border-zinc-300 bg-white px-2.5 py-1.5 text-sm text-zinc-900 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
-          />
-        </label>
-        <button
-          type="button"
-          onClick={() => void startFreshProfile()}
-          disabled={busy}
-          className="min-h-[40px] rounded-md bg-orange-600 px-3.5 py-1.5 text-sm font-medium text-white hover:bg-orange-500 disabled:opacity-50"
-        >
-          {token ? "New profile session" : "Start session"}
-        </button>
-        {token && (
-          <span className="text-xs font-medium text-emerald-700 dark:text-emerald-400">
-            Session active ({diet}, {city})
-          </span>
-        )}
+        <div className="mt-4 flex flex-wrap items-end gap-3 border-t border-[var(--border-subtle)] pt-4">
+          <label className="flex flex-col gap-1 text-xs font-semibold text-[var(--text-secondary)]">
+            Diet
+            <select
+              value={diet}
+              onChange={(e) => setDiet(e.target.value as typeof diet)}
+              className="min-h-[44px] rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3 text-sm text-[var(--text-primary)]"
+            >
+              <option value="veg">veg</option>
+              <option value="jain">jain</option>
+              <option value="eggetarian">eggetarian</option>
+              <option value="nonveg">nonveg</option>
+            </select>
+          </label>
+          <label className="flex flex-col gap-1 text-xs font-semibold text-[var(--text-secondary)]">
+            City
+            <select
+              value={city}
+              onChange={(e) => setCity(e.target.value)}
+              className="min-h-[44px] rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3 text-sm text-[var(--text-primary)]"
+            >
+              <option value="Bengaluru">Bengaluru</option>
+              <option value="Chennai">Chennai</option>
+              <option value="Delhi">Delhi</option>
+              <option value="Hyderabad">Hyderabad</option>
+              <option value="Mumbai">Mumbai</option>
+              <option value="Pune">Pune</option>
+            </select>
+          </label>
+          <label className="flex flex-col gap-1 text-xs font-semibold text-[var(--text-secondary)]">
+            Allergens
+            <input
+              type="text"
+              value={allergensText}
+              onChange={(e) => setAllergensText(e.target.value)}
+              placeholder="e.g. peanut, dairy"
+              className="min-h-[44px] w-44 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3 text-sm text-[var(--text-primary)]"
+            />
+          </label>
+          <label className="flex flex-col gap-1 text-xs font-semibold text-[var(--text-secondary)]">
+            Budget (₹)
+            <input
+              type="number"
+              min={50}
+              value={budget}
+              onChange={(e) => setBudget(Number(e.target.value) || 500)}
+              className="tabular-nums min-h-[44px] w-24 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3 text-sm text-[var(--text-primary)]"
+            />
+          </label>
+          <Button onClick={() => void startFreshProfile()} disabled={busy}>
+            {token ? "New profile session" : "Start session"}
+          </Button>
+        </div>
+
         <div
           role="group"
           aria-label="One-click demo profiles"
-          className="mt-2 flex w-full flex-wrap items-center gap-2 border-t border-stone-200 pt-2.5 dark:border-stone-800"
+          className="mt-3 flex flex-wrap items-center gap-2 border-t border-[var(--border-subtle)] pt-3"
         >
-          <span className="text-xs font-medium text-stone-600 dark:text-stone-400">
-            One-click demo:
-          </span>
+          <span className="text-xs font-semibold text-[var(--text-muted)]">One-click demo:</span>
           {DEMO_PROFILES.map((preset) => (
-            <button
+            <Chip
               key={preset.label}
-              type="button"
               disabled={busy}
               onClick={() => void startFreshProfile(preset)}
-              className="rounded-full border border-orange-300 bg-orange-50 px-3 py-1 text-xs font-medium text-orange-900 hover:bg-orange-100 disabled:opacity-50 dark:border-orange-800 dark:bg-orange-950/40 dark:text-orange-200"
             >
-              {preset.label}
-            </button>
+              <DietMark diet={preset.diet} />
+              <span>{preset.label}</span>
+            </Chip>
           ))}
         </div>
-      </section>
+      </Card>
 
       {error && (
         <div
           role="alert"
-          className="rounded-md border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-800 dark:border-red-800 dark:bg-red-950 dark:text-red-200"
+          className="rounded-2xl border border-[var(--accent-chili)]/35 bg-[var(--accent-chili-soft)] px-4 py-3 text-sm font-medium text-[var(--accent-chili)]"
         >
           {error}
         </div>
       )}
 
       {usualSuggestion && (
-        <section
+        <Card
           aria-label="Your usual suggestion"
-          className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-indigo-200 bg-indigo-50 px-4 py-3 text-sm dark:border-indigo-900 dark:bg-indigo-950/30"
+          className="flex flex-wrap items-center justify-between gap-3 p-4"
         >
           <div>
-            <p className="font-semibold text-indigo-950 dark:text-indigo-100">
+            <p className="flex items-center gap-1.5 text-sm font-bold text-[var(--text-primary)]">
+              <Sparkles className="h-4 w-4 text-[var(--accent-saffron)]" aria-hidden="true" />
               Your usual ({usualSuggestion.meal_window}):{" "}
-              {usualSuggestion.items.map((it) => `${it.quantity}× ${it.dish_name}`).join(", ")} from{" "}
-              {usualSuggestion.restaurant_name}
+              {usualSuggestion.items
+                .map((it) => `${it.quantity}× ${safeDisplayText(it.dish_name)}`)
+                .join(", ")}{" "}
+              from {safeDisplayText(usualSuggestion.restaurant_name)}
             </p>
-            <p className="text-xs text-indigo-800 dark:text-indigo-300">
-              {usualSuggestion.reason} · Est. {formatInr(usualSuggestion.estimated_subtotal_paise)} ·
-              Previewed safely before ordering
+            <p className="mt-0.5 text-xs text-[var(--text-secondary)]">
+              {usualSuggestion.reason} · Est.{" "}
+              <span className="tabular-nums">
+                {formatInr(usualSuggestion.estimated_subtotal_paise)}
+              </span>{" "}
+              · Previewed safely before ordering
             </p>
           </div>
           <div className="flex gap-2">
-            <button
-              type="button"
+            <Button
+              size="sm"
               disabled={busy}
               onClick={() => {
                 const desc = usualSuggestion.items
@@ -1257,459 +1233,249 @@ export function GenieChat() {
                   `Prepare my usual: ${desc} from ${usualSuggestion.restaurant_name} and preview`,
                 );
               }}
-              className="rounded-md bg-indigo-700 px-3 py-1.5 text-xs font-medium text-white hover:bg-indigo-600 disabled:opacity-50"
             >
               Preview usual
-            </button>
-            <button
-              type="button"
+            </Button>
+            <Button
+              variant="secondary"
+              size="sm"
               disabled={busy}
               onClick={() => void handleClearUsual()}
-              className="rounded-md border border-indigo-300 px-3 py-1.5 text-xs font-medium text-indigo-900 hover:bg-indigo-100 dark:border-indigo-700 dark:text-indigo-200"
             >
               Clear
-            </button>
+            </Button>
           </div>
-        </section>
+        </Card>
       )}
 
       {contextualSuggestions && contextualSuggestions.suggestions.length > 0 && (
-        <section
-          aria-label="Time and weather suggestions"
-          className="rounded-xl border border-stone-200 bg-white/90 px-4 py-3 text-xs shadow-sm dark:border-stone-800 dark:bg-stone-900/90"
-        >
-          <p className="font-semibold text-stone-800 dark:text-stone-200">
+        <Card aria-label="Time and weather suggestions" className="p-4">
+          <p className="text-xs font-bold uppercase tracking-wider text-[var(--text-muted)]">
             Suggested for {contextualSuggestions.meal_window} in {contextualSuggestions.city} (
             {contextualSuggestions.weather_summary})
           </p>
-          <div className="mt-2 flex flex-wrap gap-2">
+          <div className="mt-2.5 flex flex-wrap gap-2">
             {contextualSuggestions.suggestions.slice(0, 4).map((item) => (
-              <button
+              <Chip
                 key={item.dish_id}
-                type="button"
                 disabled={busy}
                 onClick={() =>
                   void sendMessage(
                     `Prepare 1 ${item.dish_name} from ${item.restaurant_name} and preview`,
                   )
                 }
-                className="rounded-full border border-stone-300 bg-stone-50 px-3 py-1.5 text-xs font-medium text-stone-800 hover:border-orange-400 hover:bg-orange-50 disabled:opacity-50 dark:border-stone-700 dark:bg-stone-800 dark:text-stone-200"
               >
-                {item.dish_name} · {formatInr(item.price_paise)} · {item.eta_minutes}m
-              </button>
+                <span>{safeDisplayText(item.dish_name)}</span>
+                <span className="tabular-nums text-[var(--text-muted)]">
+                  · {formatInr(item.price_paise)} · {item.eta_minutes}m
+                </span>
+              </Chip>
             ))}
           </div>
-        </section>
+        </Card>
       )}
 
-      <div className="grid gap-6 lg:grid-cols-3">
-        <div className="flex flex-col gap-4 lg:col-span-2">
-          <div className="flex min-h-[340px] flex-col gap-3 rounded-lg border border-zinc-200 p-4 dark:border-zinc-800">
+      <div className="grid gap-6 lg:grid-cols-12">
+        <div className="flex flex-col gap-4 lg:col-span-8">
+          <Card className="flex min-h-[380px] flex-col gap-3 p-4 sm:p-5">
             {messages.length === 0 ? (
-              <div className="my-auto text-center text-sm text-zinc-500">
-                <p>Ask Genie what you want to eat.</p>
-                <button
-                  type="button"
-                  onClick={() => sendMessage("veg biryani under ₹300")}
-                  className="mt-3 rounded-full border border-zinc-300 px-3 py-1 text-xs hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800"
-                >
-                  Try: &ldquo;veg biryani under ₹300&rdquo;
-                </button>
+              <div className="my-auto py-8 text-center">
+                <p className="font-display text-lg font-semibold text-[var(--text-primary)]">
+                  What are you craving today?
+                </p>
+                <p className="mt-1 text-xs text-[var(--text-secondary)]">
+                  Try English, Hinglish, or tap Mic. Genie enforces your diet &amp; allergens in
+                  code.
+                </p>
+                <div className="mt-4 flex flex-wrap justify-center gap-2">
+                  <Chip onClick={() => void sendMessage("veg biryani under ₹300")}>
+                    “veg biryani under ₹300”
+                  </Chip>
+                  <Chip onClick={() => void sendMessage("spicy veg dish under 300, no peanuts")}>
+                    “spicy veg dish under 300, no peanuts”
+                  </Chip>
+                  <Chip
+                    onClick={() =>
+                      void sendMessage("kuch teekha 300 ke andar, peanut bilkul nahi")
+                    }
+                  >
+                    “kuch teekha 300 ke andar, peanut bilkul nahi”
+                  </Chip>
+                </div>
               </div>
             ) : (
-              messages.map((msg, idx) => (
-                <div
-                  key={idx}
-                  className={`max-w-[85%] rounded-lg px-3.5 py-2 text-sm whitespace-pre-wrap ${
-                    msg.role === "user"
-                      ? "self-end bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900"
-                      : "self-start bg-zinc-100 text-zinc-900 dark:bg-zinc-800 dark:text-zinc-100"
-                  }`}
-                >
-                  {msg.content}
-                </div>
-              ))
+              messages.map((msg, idx) => {
+                const isLastAssistant =
+                  busy && msg.role === "assistant" && idx === messages.length - 1;
+                return (
+                  <div
+                    key={idx}
+                    className={`max-w-[88%] rounded-2xl px-4 py-3 text-sm leading-relaxed whitespace-pre-wrap ${
+                      msg.role === "user"
+                        ? "self-end bg-[var(--accent-saffron)] text-white shadow-xs"
+                        : "self-start border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-primary)]"
+                    }${isLastAssistant ? " streaming-caret" : ""}`}
+                  >
+                    {safeDisplayText(msg.content)}
+                  </div>
+                );
+              })
             )}
+
             {busy && (
-              <p className="text-xs text-zinc-500" role="status" aria-live="polite">
-                {streamStatus ?? "Working via MCP tools…"}
+              <p
+                className="flex items-center gap-2 text-xs font-semibold text-[var(--accent-saffron)]"
+                role="status"
+                aria-live="polite"
+              >
+                <span
+                  className="h-2 w-2 animate-ping rounded-full bg-[var(--accent-saffron)]"
+                  aria-hidden="true"
+                />
+                {streamStatus ?? "Genie is checking your allergies and searching via MCP…"}
               </p>
             )}
-          </div>
+          </Card>
 
           {pendingPreview && (
-            <section
-              aria-label="Order preview"
-              className="rounded-lg border-2 border-amber-400 bg-amber-50 p-4 dark:border-amber-600 dark:bg-amber-950/30"
-            >
-              <div className="flex items-center justify-between">
-                <h2 className="text-base font-semibold">Order Preview — Confirmation Required</h2>
-                <span className="text-xs text-zinc-600 dark:text-zinc-400">
-                  ETA {pendingPreview.eta_minutes} min
-                </span>
-              </div>
-              <p className="mt-1 text-sm text-zinc-700 dark:text-zinc-300">
-                {pendingPreview.restaurant_name} ({pendingPreview.restaurant_id}) ·{" "}
-                {pendingPreview.delivery_address}
-              </p>
-              {pendingPreview.eta_breakdown && (
-                <p className="mt-1 text-xs text-zinc-600 dark:text-zinc-400">
-                  ETA breakdown: {pendingPreview.eta_breakdown.summary}
-                </p>
-              )}
-              <ul className="mt-3 space-y-1 text-sm">
-                {pendingPreview.items.map((item) => (
-                  <li key={item.dish_id} className="flex justify-between">
-                    <span>
-                      {item.quantity} × {item.name}
-                    </span>
-                    <span className="tabular-nums">{formatInr(item.line_total_paise)}</span>
-                  </li>
-                ))}
-              </ul>
-              <div className="mt-3 flex justify-between border-t border-amber-300 pt-2 text-sm font-semibold dark:border-amber-700">
-                <span>Total</span>
-                <span className="tabular-nums">{formatInr(pendingPreview.total_paise)}</span>
-              </div>
-              <div
-                aria-label="Safety receipt"
-                className="mt-3 rounded-md border border-emerald-300 bg-emerald-50/80 p-3 text-xs dark:border-emerald-800 dark:bg-emerald-950/30"
-              >
-                <p className="font-semibold text-emerald-900 dark:text-emerald-200">
-                  Safety Receipt ({pendingPreview.safety_receipt.all_passed ? "All Checks Passed" : "Review"})
-                </p>
-                <ul className="mt-1.5 flex flex-wrap gap-1.5">
-                  {pendingPreview.safety_receipt.checks_passed.map((chk, idx) => (
-                    <li
-                      key={idx}
-                      className="rounded-full bg-emerald-100 px-2 py-0.5 font-medium text-emerald-900 dark:bg-emerald-900 dark:text-emerald-100"
-                    >
-                      ✓ {chk}
-                    </li>
-                  ))}
-                </ul>
-                {pendingPreview.safety_receipt.excluded.length > 0 ? (
-                  <div className="mt-2 border-t border-emerald-200 pt-2 dark:border-emerald-800">
-                    <p className="font-medium text-stone-800 dark:text-stone-200">
-                      Excluded unsafe dishes at {pendingPreview.restaurant_name} (
-                      {pendingPreview.safety_receipt.excluded.length}):
-                    </p>
-                    <ul className="mt-1 space-y-1 text-stone-700 dark:text-stone-300">
-                      {pendingPreview.safety_receipt.excluded.map((ex) => {
-                        const why =
-                          ex.violations && ex.violations.length > 0
-                            ? ex.violations.map((v) => v.reason || v.detail).join("; ")
-                            : "Blocked by diet or allergen rule";
-                        return (
-                          <li key={ex.dish_id}>
-                            <span className="font-medium">{ex.name}</span> — {why}
-                          </li>
-                        );
-                      })}
-                    </ul>
-                  </div>
-                ) : (
-                  <p className="mt-1.5 text-stone-600 dark:text-stone-400">
-                    Excluded dishes: none at this restaurant.
-                  </p>
-                )}
-              </div>
-              {pendingPreview.warnings.length > 0 && (
-                <ul className="mt-2 list-disc pl-5 text-xs text-amber-900 dark:text-amber-200">
-                  {pendingPreview.warnings.map((w, i) => (
-                    <li key={i}>{w}</li>
-                  ))}
-                </ul>
-              )}
-              {pendingPreview.requires_high_value_confirm && (
-                <label className="mt-3 flex items-center gap-2 text-xs font-medium">
-                  <input
-                    type="checkbox"
-                    checked={hvAck}
-                    onChange={(e) => setHvAck(e.target.checked)}
-                  />
-                  I explicitly confirm placing this high-value order (over ₹2,000).
-                </label>
-              )}
-              <div className="mt-4 flex gap-3">
-                <button
-                  type="button"
-                  disabled={!canConfirm || busy}
-                  onClick={() => handleConfirm(true)}
-                  className="rounded-md bg-emerald-700 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-600 disabled:opacity-50"
-                >
-                  Confirm &amp; Place Order
-                </button>
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => handleConfirm(false)}
-                  className="rounded-md border border-zinc-400 px-4 py-2 text-sm hover:bg-white/60 dark:border-zinc-600"
-                >
-                  Cancel
-                </button>
-              </div>
-            </section>
+            <PreviewReceiptCard
+              preview={pendingPreview}
+              hvAck={hvAck}
+              onHvAckChange={setHvAck}
+              busy={busy}
+              onConfirm={(approved) => void handleConfirm(approved)}
+            />
           )}
 
           {placedOrder && (
-            <section
-              aria-label="Live order tracking"
-              className="rounded-lg border border-emerald-400 bg-emerald-50 p-4 text-sm dark:border-emerald-700 dark:bg-emerald-950/30"
-            >
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <p className="font-semibold text-emerald-900 dark:text-emerald-200">
-                  Order — {placedOrder.status}
-                </p>
-                <span className="rounded bg-emerald-100 px-2 py-0.5 text-xs font-medium text-emerald-900 dark:bg-emerald-900 dark:text-emerald-100">
-                  {placedOrder.status === "DELIVERED" ||
-                  placedOrder.status === "CANCELLED" ||
-                  trackingState === "done"
-                    ? "Complete"
-                    : trackingState === "live"
-                      ? "Live SSE"
-                      : trackingState === "reconnecting"
-                        ? "Reconnecting…"
-                        : "Tracking"}
-                </span>
-              </div>
-              <p className="mt-1 font-mono text-xs">{placedOrder.order_id}</p>
-              <p className="mt-1">
-                {placedOrder.restaurant_name} · {formatInr(placedOrder.total_paise)} · ETA{" "}
-                {placedOrder.eta_minutes} min
-              </p>
-              <ol className="mt-3 grid grid-cols-5 gap-1.5 text-[11px]">
-                {ORDER_STAGES.map((stage) => {
-                  const currentIdx = ORDER_STAGES.indexOf(
-                    placedOrder.status as (typeof ORDER_STAGES)[number],
-                  );
-                  const stageIdx = ORDER_STAGES.indexOf(stage);
-                  const reached = currentIdx >= stageIdx;
-                  return (
-                    <li
-                      key={stage}
-                      className={`rounded border px-2 py-1 text-center font-medium ${
-                        reached
-                          ? "border-emerald-600 bg-emerald-600 text-white"
-                          : "border-emerald-300 bg-white/60 text-zinc-500 dark:border-emerald-800 dark:bg-zinc-900/40"
-                      }`}
-                    >
-                      {stage.replace(/_/g, " ")}
-                    </li>
-                  );
-                })}
-              </ol>
-              {orderEvents.length > 0 && (
-                <ul className="mt-3 space-y-1 text-xs text-emerald-950 dark:text-emerald-200">
-                  {orderEvents.map((ev) => (
-                    <li key={ev.status} className="flex justify-between gap-2">
-                      <span>
-                        <strong>{ev.status}</strong>
-                        {ev.note ? ` — ${ev.note}` : ""}
-                      </span>
-                      <span className="font-mono text-[11px] text-zinc-600 dark:text-zinc-400">
-                        {new Date(ev.occurred_at).toLocaleTimeString()}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </section>
+            <OrderTrackerCard
+              order={placedOrder}
+              trackingState={trackingState}
+              events={orderEvents}
+              busy={busy}
+              onCancelOrder={() => void handleCancelOrder()}
+            />
           )}
 
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              void sendMessage();
-            }}
-            className="flex flex-col gap-2"
-          >
-            <div className="flex flex-wrap gap-2">
-              <input
-                type="text"
-                value={input}
-                onChange={(e) => setInput(e.target.value)}
-                placeholder={
-                  pendingPreview
-                    ? 'Edit or confirm (say/type "yes", "no", or changes)…'
-                    : 'e.g. "veg biryani under ₹300" (type or use Mic)'
-                }
-                aria-label="Message Genie (editable voice transcript)"
-                className="min-w-[200px] flex-1 rounded-md border border-stone-300 bg-white px-3 py-2 text-sm dark:border-stone-700 dark:bg-stone-900"
-              />
-              <button
-                type="button"
-                onClick={toggleVoiceInput}
-                disabled={busy || !speechRecognitionSupported}
-                aria-pressed={listening}
-                aria-label={listening ? "Stop voice input" : "Start voice input"}
-                title={
-                  speechRecognitionSupported
-                    ? "Speak into editable box"
-                    : "Voice input unsupported in this browser"
-                }
-                className={`min-h-[40px] rounded-md border px-3 py-2 text-xs font-medium disabled:opacity-50 ${
-                  listening
-                    ? "border-red-500 bg-red-50 text-red-700 dark:border-red-700 dark:bg-red-950/40 dark:text-red-300"
-                    : "border-stone-300 bg-white text-stone-800 hover:bg-stone-100 dark:border-stone-700 dark:bg-stone-900 dark:text-stone-200"
-                }`}
-              >
-                {listening ? "Listening… (Stop Mic)" : "Mic"}
-              </button>
-              {busy ? (
-                <button
-                  type="button"
-                  onClick={handleStop}
-                  className="min-h-[40px] rounded-md border border-red-400 bg-red-50 px-4 py-2 text-sm font-medium text-red-700 hover:bg-red-100 dark:border-red-700 dark:bg-red-950/40 dark:text-red-300"
+          <Card className="p-3.5">
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                void sendMessage();
+              }}
+              className="flex flex-col gap-2.5"
+            >
+              <div className="flex flex-wrap gap-2">
+                <input
+                  type="text"
+                  value={input}
+                  onChange={(e) => setInput(e.target.value)}
+                  placeholder={
+                    pendingPreview
+                      ? 'Edit or confirm (say/type "yes", "no", or changes)…'
+                      : 'e.g. "veg biryani under ₹300" (type or use Mic)'
+                  }
+                  aria-label="Message Genie (editable voice transcript)"
+                  className="min-h-[44px] min-w-[200px] flex-1 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3.5 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)]"
+                />
+                <Button
+                  variant={listening ? "danger" : "secondary"}
+                  onClick={toggleVoiceInput}
+                  disabled={busy || !speechRecognitionSupported}
+                  aria-pressed={listening}
+                  aria-label={listening ? "Stop voice input" : "Start voice input"}
+                  title={
+                    speechRecognitionSupported
+                      ? "Speak into editable box"
+                      : "Voice input unsupported in this browser"
+                  }
                 >
-                  Stop
-                </button>
-              ) : (
-                <button
-                  type="submit"
-                  disabled={!input.trim()}
-                  className="min-h-[40px] rounded-md bg-orange-600 px-4 py-2 text-sm font-medium text-white hover:bg-orange-500 disabled:opacity-50"
-                >
-                  Send
-                </button>
-              )}
-              {!busy && lastPrompt && (error || streamStatus === "Stopped.") && (
-                <button
-                  type="button"
-                  onClick={() => void sendMessage(lastPrompt, { isRetry: true })}
-                  className="min-h-[40px] rounded-md border border-stone-300 px-3 py-2 text-sm font-medium hover:bg-stone-100 dark:border-stone-700 dark:hover:bg-stone-800"
-                >
-                  Retry
-                </button>
-              )}
-            </div>
-            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-stone-600 dark:text-stone-400">
-              <div className="flex items-center gap-3">
-                <label className="inline-flex items-center gap-1.5">
-                  <input
-                    type="checkbox"
-                    checked={ttsEnabled}
-                    disabled={!speechSynthesisSupported}
-                    onChange={(e) => {
-                      setTtsEnabled(e.target.checked);
-                      if (!e.target.checked && speechSynthesisSupported) {
-                        window.speechSynthesis.cancel();
-                      }
-                    }}
-                  />
-                  Speak replies {speechSynthesisSupported ? "" : "(unsupported)"}
-                </label>
-                {!speechRecognitionSupported && (
-                  <span>Voice input unsupported in this browser — type above.</span>
+                  {listening ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
+                  <span className="hidden sm:inline">{listening ? "Stop Mic" : "Mic"}</span>
+                </Button>
+                {busy ? (
+                  <Button variant="danger" onClick={handleStop}>
+                    <Square className="h-4 w-4" />
+                    Stop
+                  </Button>
+                ) : (
+                  <Button type="submit" disabled={!input.trim()}>
+                    <Send className="h-4 w-4" />
+                    Send
+                  </Button>
+                )}
+                {!busy && lastPrompt && (error || streamStatus === "Stopped.") && (
+                  <Button
+                    variant="secondary"
+                    onClick={() => void sendMessage(lastPrompt, { isRetry: true })}
+                  >
+                    <RotateCcw className="h-4 w-4" />
+                    Retry
+                  </Button>
                 )}
               </div>
-              {voiceError && (
-                <span role="status" className="text-amber-700 dark:text-amber-300">
-                  {voiceError}
-                </span>
-              )}
-            </div>
-          </form>
 
-          <details
-            className="rounded-lg border border-zinc-200 p-4 dark:border-zinc-800"
-            open={toolTrace.some(isSafetyBlockedStep)}
-          >
-            <summary className="flex cursor-pointer items-center justify-between text-sm font-semibold select-none">
-              <span>Tool Trace via MCP ({toolTrace.length})</span>
-              {toolTrace.some(isSafetyBlockedStep) && (
-                <span className="rounded bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-900 dark:bg-amber-950 dark:text-amber-200">
-                  Safety blocks: {toolTrace.filter(isSafetyBlockedStep).length}
-                </span>
-              )}
-            </summary>
-            {toolTrace.length === 0 ? (
-              <p className="mt-2 text-xs text-zinc-500">No tool calls yet.</p>
-            ) : (
-              <ol className="mt-3 space-y-2 text-xs">
-                {toolTrace.map((step, i) => {
-                  const blocked = isSafetyBlockedStep(step);
-                  return (
-                    <li
-                      key={i}
-                      className={`rounded border p-2 ${
-                        blocked
-                          ? "border-amber-400 bg-amber-50 dark:border-amber-700 dark:bg-amber-950/30"
-                          : "border-zinc-200 bg-zinc-50 dark:border-zinc-800 dark:bg-zinc-900/60"
-                      }`}
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-2">
-                          <span className="font-mono font-semibold">{step.name}</span>
-                          {blocked && (
-                            <span className="rounded bg-red-100 px-1.5 py-0.5 text-[10px] font-semibold text-red-800 dark:bg-red-950 dark:text-red-200">
-                              SAFETY BLOCK
-                            </span>
-                          )}
-                        </div>
-                        <span className="text-zinc-500">
-                          {step.status} · {step.duration_ms.toFixed(1)} ms
-                        </span>
-                      </div>
-                      <p className="mt-1 text-zinc-700 dark:text-zinc-300">{step.summary}</p>
-                      <p className="mt-0.5 truncate font-mono text-[11px] text-zinc-500">
-                        args: {JSON.stringify(step.args)}
-                      </p>
-                    </li>
-                  );
-                })}
-              </ol>
-            )}
-          </details>
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--text-muted)]">
+                <div className="flex flex-wrap items-center gap-3">
+                  <label className="inline-flex min-h-[32px] cursor-pointer items-center gap-1.5">
+                    <input
+                      type="checkbox"
+                      checked={ttsEnabled}
+                      disabled={!speechSynthesisSupported}
+                      onChange={(e) => {
+                        setTtsEnabled(e.target.checked);
+                        if (!e.target.checked && speechSynthesisSupported) {
+                          window.speechSynthesis.cancel();
+                        }
+                      }}
+                      className="h-4 w-4 accent-[var(--accent-saffron)]"
+                    />
+                    Speak replies {speechSynthesisSupported ? "" : "(unsupported)"}
+                  </label>
+                  {!speechRecognitionSupported && (
+                    <span>Voice input unsupported in this browser — type above.</span>
+                  )}
+                </div>
+                {voiceError && (
+                  <span role="status" className="font-medium text-[var(--accent-saffron)]">
+                    {voiceError}
+                  </span>
+                )}
+              </div>
+            </form>
+          </Card>
+
+          <ToolTraceTimeline trace={toolTrace} />
         </div>
 
-        <aside id="live-cart" aria-label="Live cart" className="flex flex-col gap-4">
-          <section className="rounded-xl border border-stone-200 bg-white p-4 shadow-sm dark:border-stone-800 dark:bg-stone-900">
-            <h2 className="text-sm font-semibold">Live Cart (Server State)</h2>
-            {cart.items.length === 0 ? (
-              <p className="mt-2 text-xs text-stone-500">Cart is empty.</p>
-            ) : (
-              <>
-                <p className="mt-1 text-xs text-stone-600 dark:text-stone-400">
-                  {cart.restaurant_name} ({cart.restaurant_id})
-                </p>
-                <ul className="mt-3 space-y-2 text-sm">
-                  {cart.items.map((item) => (
-                    <li key={item.dish_id} className="flex justify-between gap-2">
-                      <span>
-                        {item.quantity} × {item.name}
-                      </span>
-                      <span className="tabular-nums">{formatInr(item.line_total_paise)}</span>
-                    </li>
-                  ))}
-                </ul>
-                <div className="mt-3 flex justify-between border-t border-stone-200 pt-2 text-sm font-semibold dark:border-stone-800">
-                  <span>Subtotal</span>
-                  <span className="tabular-nums">{formatInr(cart.subtotal_paise)}</span>
-                </div>
-              </>
-            )}
-          </section>
+        <aside id="live-cart" aria-label="Live cart" className="hidden lg:block lg:col-span-4">
+          <div className="sticky top-24">
+            <CartPanel cart={cart} />
+          </div>
         </aside>
       </div>
 
       {cart.item_count > 0 && (
-        <div className="fixed inset-x-0 bottom-0 z-40 flex items-center justify-between border-t border-orange-200 bg-white/95 px-4 py-3 shadow-lg backdrop-blur lg:hidden dark:border-stone-800 dark:bg-stone-900/95">
+        <div className="fixed inset-x-0 bottom-0 z-40 flex items-center justify-between border-t border-[var(--border-subtle)] bg-[var(--bg-surface)]/95 px-4 py-3 shadow-[var(--shadow-elevated)] backdrop-blur lg:hidden">
           <div className="text-xs">
-            <p className="font-semibold text-stone-900 dark:text-stone-100">
+            <p className="tabular-nums font-bold text-[var(--text-primary)]">
               {cart.item_count} item{cart.item_count === 1 ? "" : "s"} ·{" "}
               {formatInr(cart.subtotal_paise)}
             </p>
-            <p className="text-stone-600 dark:text-stone-400">{cart.restaurant_name}</p>
+            <p className="text-[var(--text-secondary)]">
+              {safeDisplayText(cart.restaurant_name ?? "")}
+            </p>
           </div>
-          <a
-            href="#live-cart"
-            className="inline-flex min-h-[40px] items-center rounded-lg bg-orange-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-orange-500"
-          >
+          <Button size="sm" onClick={() => setCartSheetOpen(true)}>
+            <ShoppingBag className="h-4 w-4" />
             View Cart
-          </a>
+          </Button>
         </div>
       )}
-    </main>
+
+      <Sheet open={cartSheetOpen} onClose={() => setCartSheetOpen(false)} title="Live Cart">
+        <CartPanel cart={cart} />
+      </Sheet>
+    </div>
   );
 }
